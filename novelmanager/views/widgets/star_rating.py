@@ -1,14 +1,13 @@
 """可点击的五星评分控件，用于元数据栏等非列表场景。"""
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QFont, QPainter, QPalette
 from PySide6.QtWidgets import QWidget
 
-STAR_COUNT = 5
-STAR_CELL = 18
+from novelmanager.views.theme import METRICS
 
-_FILLED_COLOR = QColor("#d4a017")
-_EMPTY_COLOR = QColor("#9a9a9a")
+STAR_COUNT = 5
+STAR_CELL = 20
 
 
 class StarRatingWidget(QWidget):
@@ -20,7 +19,7 @@ class StarRatingWidget(QWidget):
         super().__init__(parent)
         self._rating = 0
         self._read_only = False
-        self.setFixedSize(STAR_CELL * STAR_COUNT, 20)
+        self.setFixedSize(STAR_CELL * STAR_COUNT, METRICS.icon_button)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def set_rating(self, rating: int) -> None:
@@ -39,12 +38,14 @@ class StarRatingWidget(QWidget):
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        font = painter.font()
-        font.setPixelSize(15)
+        font = QFont(self.font())
+        font.setPixelSize(METRICS.font_title)
         painter.setFont(font)
+        filled_color = self.palette().color(QPalette.ColorRole.Highlight)
+        empty_color = self.palette().color(QPalette.ColorRole.PlaceholderText)
         for star in range(STAR_COUNT):
             filled = star < self._rating
-            painter.setPen(_FILLED_COLOR if filled else _EMPTY_COLOR)
+            painter.setPen(filled_color if filled else empty_color)
             painter.drawText(
                 QRectF(star * STAR_CELL, 0, STAR_CELL, self.height()),
                 Qt.AlignmentFlag.AlignCenter,

@@ -24,11 +24,14 @@ class EditorArea(QWidget):
         self._editors: list[EditorWidget] = []
 
         self.tab_bar = QTabBar(self)
+        self.tab_bar.setObjectName("editorTabs")
         self.tab_bar.setDocumentMode(True)
         self.tab_bar.setMovable(True)
         self.tab_bar.setTabsClosable(True)
         self.tab_bar.setElideMode(Qt.TextElideMode.ElideRight)
         self.tab_bar.setUsesScrollButtons(True)
+        # 不让单个标签撑满整条标签栏，宽度按标题自适应并以主题的最小宽度兜底。
+        self.tab_bar.setExpanding(False)
 
         self.stack = QStackedWidget(self)
 

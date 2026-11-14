@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from novelmanager.models.search_rule import SearchRule
+from novelmanager.views.theme import METRICS
 
 
 class FindReplaceBar(QWidget):
@@ -63,8 +64,10 @@ class FindReplaceBar(QWidget):
         replace_row.addWidget(self.replace_all_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 4)
-        layout.setSpacing(4)
+        layout.setContentsMargins(
+            METRICS.panel_padding, METRICS.gap_s, METRICS.panel_padding, METRICS.gap_s
+        )
+        layout.setSpacing(METRICS.gap_s)
         layout.addLayout(find_row)
         layout.addLayout(replace_row)
 

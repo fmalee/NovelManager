@@ -1,9 +1,10 @@
 """章节面板：展示提取结果，点击条目请求跳转。"""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QListView, QVBoxLayout, QWidget
 
 from novelmanager.models.chapter_model import ChapterListModel
+from novelmanager.views.theme import METRICS
 from novelmanager.views.widgets.section_title import SectionTitle
 
 
@@ -23,11 +24,19 @@ class ChapterPanel(QWidget):
         self.list.setUniformItemSizes(True)
         self.list.setAlternatingRowColors(True)
         self.list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.list.setStyleSheet("QListView::item { padding: 3px 2px; }")
+        # 长标题由视图省略显示，不出现横向滚动条。
+        self.list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+        )
+        layout.setSpacing(METRICS.gap_s)
         layout.addWidget(self.title)
         layout.addWidget(self.list, 1)
 

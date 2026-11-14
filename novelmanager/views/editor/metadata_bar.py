@@ -4,6 +4,7 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from novelmanager.models.book import Book
+from novelmanager.views.theme import METRICS
 from novelmanager.views.widgets.section_title import SectionTitle
 from novelmanager.views.widgets.star_rating import StarRatingWidget
 
@@ -36,7 +37,7 @@ class _InlineField(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(METRICS.gap_xs)
         layout.addWidget(self.caption_label)
         layout.addWidget(self.value_label, 1)
         layout.addWidget(self.edit, 1)
@@ -97,6 +98,7 @@ class MetadataBar(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setObjectName("metadataBar")
         self._book: Book | None = None
         self._locked = False
 
@@ -109,8 +111,10 @@ class MetadataBar(QWidget):
         self.rating_widget = StarRatingWidget(self)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 4, 10, 4)
-        layout.setSpacing(18)
+        layout.setContentsMargins(
+            METRICS.panel_padding, METRICS.gap_xs, METRICS.panel_padding, METRICS.gap_xs
+        )
+        layout.setSpacing(METRICS.gap_l)
         layout.addWidget(self.fields["title"], 2)
         layout.addWidget(self.fields["author"], 1)
         layout.addWidget(self.fields["tags"], 2)

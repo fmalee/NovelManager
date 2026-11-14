@@ -1,10 +1,13 @@
-"""应用设置持久化：记住书架根目录等跨启动状态。"""
+"""应用设置持久化：记住书架根目录、外观模式等跨启动状态。"""
 
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
+from novelmanager.constants import APPEARANCE_MODE_SYSTEM, APPEARANCE_MODES
+
 _LIBRARY_ROOT_KEY = "library/root"
+_APPEARANCE_MODE_KEY = "appearance/mode"
 
 
 def _settings() -> QSettings:
@@ -22,3 +25,12 @@ def set_library_root(path: Path | None) -> None:
         settings.remove(_LIBRARY_ROOT_KEY)
     else:
         settings.setValue(_LIBRARY_ROOT_KEY, str(path))
+
+
+def appearance_mode() -> str:
+    value = str(_settings().value(_APPEARANCE_MODE_KEY, APPEARANCE_MODE_SYSTEM) or "")
+    return value if value in APPEARANCE_MODES else APPEARANCE_MODE_SYSTEM
+
+
+def set_appearance_mode(mode: str) -> None:
+    _settings().setValue(_APPEARANCE_MODE_KEY, mode)

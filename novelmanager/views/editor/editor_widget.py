@@ -6,6 +6,12 @@ from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
 from novelmanager.constants import DEFAULT_INDENT
 from novelmanager.models.document import Document
+from novelmanager.views.theme import (
+    READING_FAMILIES,
+    READING_LINE_HEIGHT,
+    READING_MARGIN,
+    READING_POINT_SIZE,
+)
 
 # 视为缩进的行首字符：半角空格、制表符、全角空格。
 _INDENT_CHARS = " \t\u3000"
@@ -13,10 +19,6 @@ _INDENT_CHARS = " \t\u3000"
 # 单次最多高亮的可见区域匹配数，避免极端正则拖慢重绘。
 _MAX_HIGHLIGHTS = 1000
 
-# 长时间阅读的排版基线：字号、行距与页边距集中定义，改装只改这里。
-_READING_POINT_SIZE = 15.0
-_READING_LINE_HEIGHT = 150
-_READING_MARGIN = 20
 # PySide6 的 setLineHeight 第二参数只接受 int，不能直接传枚举对象。
 _PROPORTIONAL_HEIGHT = QTextBlockFormat.LineHeightTypes.ProportionalHeight.value
 
@@ -24,17 +26,9 @@ _PROPORTIONAL_HEIGHT = QTextBlockFormat.LineHeightTypes.ProportionalHeight.value
 def _reading_font() -> QFont:
     """优先中文正文字体，缺失时由 Qt 按顺序回退到系统默认。"""
     font = QFont()
-    font.setFamilies(
-        [
-            "PingFang SC",
-            "Hiragino Sans GB",
-            "Source Han Sans SC",
-            "Noto Sans CJK SC",
-            "Microsoft YaHei",
-        ]
-    )
+    font.setFamilies(list(READING_FAMILIES))
     font.setStyleHint(QFont.StyleHint.SansSerif)
-    font.setPointSizeF(_READING_POINT_SIZE)
+    font.setPointSizeF(READING_POINT_SIZE)
     return font
 
 
@@ -52,12 +46,12 @@ class EditorWidget(QPlainTextEdit):
         self._stream_cursor: QTextCursor | None = None
         self._block_format = QTextBlockFormat()
         self._block_format.setLineHeight(
-            _READING_LINE_HEIGHT, _PROPORTIONAL_HEIGHT
+            READING_LINE_HEIGHT, _PROPORTIONAL_HEIGHT
         )
 
         self.setFont(_reading_font())
         self.document().setDefaultFont(self.font())
-        self.document().setDocumentMargin(_READING_MARGIN)
+        self.document().setDocumentMargin(READING_MARGIN)
         self.setCursorWidth(2)
         # 空文档也要先套排版，首个段落才能与载入后的文本一致。
         self._apply_reading_format()

@@ -1,30 +1,25 @@
 """界面小件：统一的小标题与次要文字样式，减少侧栏视觉噪声。"""
 
-from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QLabel
 
 
-def make_secondary(label: QLabel, *, small: bool = True) -> None:
-    """把提示类文字调成次要色；small 时字号降一档。"""
-    font = label.font()
-    size = font.pointSizeF()
-    if small and size > 0:
-        font.setPointSizeF(max(size - 1.0, 9.0))
-        label.setFont(font)
-    palette = label.palette()
-    palette.setColor(
-        QPalette.ColorRole.WindowText,
-        palette.color(QPalette.ColorRole.PlaceholderText),
-    )
-    label.setPalette(palette)
+def _repolish(label: QLabel) -> None:
+    """属性变化后重新 polish，让全局 QSS 的选择器立即生效。"""
+    style = label.style()
+    style.unpolish(label)
+    style.polish(label)
+
+
+def make_secondary(label: QLabel) -> None:
+    """标记为次要文字；具体颜色与字号由全局主题样式统一给出。"""
+    label.setProperty("role", "secondary")
+    _repolish(label)
 
 
 class SectionTitle(QLabel):
-    """面板标题：比正文小一号、加粗、次要色，避免和内容抢注意力。"""
+    """面板标题：字号略小、加粗、次要色，避免和内容抢注意力。"""
 
     def __init__(self, text: str, parent=None) -> None:
         super().__init__(text, parent)
-        font = self.font()
-        font.setBold(True)
-        self.setFont(font)
-        make_secondary(self)
+        self.setProperty("role", "sectionTitle")
+        _repolish(self)

@@ -1,9 +1,14 @@
 """主流程编排：创建主窗口与编辑器控制器，并打开初始编辑标签页。"""
 
+from PySide6.QtWidgets import QApplication
+
+from novelmanager.constants import APPEARANCE_MODE_SYSTEM
 from novelmanager.controllers.editor_controller import EditorController
 from novelmanager.controllers.library_controller import LibraryController
 from novelmanager.controllers.palette_controller import PaletteController
+from novelmanager.services import settings_store
 from novelmanager.services.tidy_rules import SEARCH_RULES
+from novelmanager.views import theme
 from novelmanager.views.main_window import MainWindow
 
 
@@ -20,8 +25,36 @@ class MainController:
         self.palette_controller = PaletteController(
             self.window, self.editor_controller.open_path
         )
+
+        self._appearance_mode = settings_store.appearance_mode()
+        self.window.set_appearance_mode(self._appearance_mode)
+        self._apply_appearance()
+        self.window.appearance_changed.connect(self._change_appearance)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.styleHints().colorSchemeChanged.connect(
+                self._system_appearance_changed
+            )
+
         if not self.editor_controller.restore_session():
             self.editor_controller.new_tab()
 
     def show(self) -> None:
         self.window.show()
+
+    def _apply_appearance(self) -> None:
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            theme.apply_appearance(app, self._appearance_mode)
+
+    def _change_appearance(self, mode: str) -> None:
+        """菜单切换外观：先持久化，再立即套用，无需重启。"""
+        self._appearance_mode = mode
+        settings_store.set_appearance_mode(mode)
+        self.window.set_appearance_mode(mode)
+        self._apply_appearance()
+
+    def _system_appearance_changed(self, _scheme) -> None:
+        # 仅在「跟随系统」时响应系统深浅色变化。
+        if self._appearance_mode == APPEARANCE_MODE_SYSTEM:
+            self._apply_appearance()

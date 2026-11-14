@@ -1,7 +1,7 @@
 """主窗口：承载编辑器区域、查找替换面板与菜单。"""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
@@ -24,6 +24,7 @@ from novelmanager.views.library.shelf_panel import ShelfPanel
 from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
+from novelmanager.views.theme import METRICS, appearance_labels
 from novelmanager.views.widgets.section_title import make_secondary
 
 
@@ -38,6 +39,7 @@ class MainWindow(QMainWindow):
     close_others_requested = Signal()
     close_all_requested = Signal()
     command_palette_requested = Signal()
+    appearance_changed = Signal(str)
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -103,6 +105,14 @@ class MainWindow(QMainWindow):
         """状态栏右侧常驻阅读进度；没有文档时清空，避免残留上一本的数字。"""
         self.position_label.setText(f"行 {line} / {total}" if total > 0 else "")
 
+    def set_appearance_mode(self, mode: str) -> None:
+        """同步「视图 → 外观」的勾选状态，不重复触发切换。"""
+        action = self.appearance_actions.get(mode)
+        if action is None:
+            return
+        # 只触发 triggered 的是用户点击；setChecked 只发出 toggled，不会形成回环。
+        action.setChecked(True)
+
     def _build_shelf(self) -> None:
         # 书架、历史、追更共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
         self.shelf_panel = ShelfPanel(self)
@@ -123,7 +133,9 @@ class MainWindow(QMainWindow):
         self.shelf.setTitleBarWidget(QWidget())
         self.shelf.setWidget(self.library_tabs)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.shelf)
-        self.resizeDocks([self.shelf], [320], Qt.Orientation.Horizontal)
+        self.resizeDocks(
+            [self.shelf], [METRICS.library_width], Qt.Orientation.Horizontal
+        )
 
         self.collapse_shelf_button = self._make_collapse_button("收起书库", "«")
         self.collapse_shelf_button.clicked.connect(self.shelf.hide)
@@ -138,13 +150,14 @@ class MainWindow(QMainWindow):
         self.bookmark_panel = BookmarkPanel(self)
 
         body = QWidget(self)
+        body.setObjectName("sidebarBody")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.chapter_panel, 3)
         layout.addWidget(self.bookmark_panel, 1)
         # 书签通常不多，但也不能被章节挤成一条。
-        self.bookmark_panel.setMinimumHeight(140)
+        self.bookmark_panel.setMinimumHeight(METRICS.bookmark_min_height)
 
         self.sidebar = QDockWidget("章节与书签", self)
         self.sidebar.setObjectName("sidebar")
@@ -155,8 +168,10 @@ class MainWindow(QMainWindow):
 
         title_bar = QWidget(self.sidebar)
         title_row = QHBoxLayout(title_bar)
-        title_row.setContentsMargins(10, 4, 4, 4)
-        title_row.setSpacing(4)
+        title_row.setContentsMargins(
+            METRICS.panel_padding, METRICS.gap_xs, METRICS.gap_xs, METRICS.gap_xs
+        )
+        title_row.setSpacing(METRICS.gap_xs)
         title_label = QLabel("章节与书签", title_bar)
         make_secondary(title_label)
         self.collapse_sidebar_button = self._make_collapse_button("收起侧栏", "»")
@@ -175,9 +190,9 @@ class MainWindow(QMainWindow):
         button.setText("⌕")
         button.setToolTip(tooltip)
         button.setAutoRaise(True)
-        button.setFixedWidth(26)
+        button.setFixedWidth(METRICS.toolbar_button)
         font = button.font()
-        font.setPointSize(15)
+        font.setPixelSize(METRICS.font_title)
         button.setFont(font)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.hide()
@@ -188,7 +203,7 @@ class MainWindow(QMainWindow):
         button.setText(text)
         button.setToolTip(tooltip)
         button.setAutoRaise(True)
-        button.setFixedSize(20, 20)
+        button.setFixedSize(METRICS.icon_button, METRICS.icon_button)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         return button
 
@@ -270,6 +285,22 @@ class MainWindow(QMainWindow):
         self.sidebar_action.triggered.connect(lambda checked: self.sidebar.setVisible(checked))
         self.sidebar.visibilityChanged.connect(self.sidebar_action.setChecked)
         view_menu.addAction(self.sidebar_action)
+
+        view_menu.addSeparator()
+        appearance_menu = view_menu.addMenu("外观")
+        self.appearance_group = QActionGroup(self)
+        self.appearance_group.setExclusive(True)
+        self.appearance_actions: dict[str, QAction] = {}
+        for mode, label in appearance_labels().items():
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setData(mode)
+            action.triggered.connect(
+                lambda _checked=False, value=mode: self.appearance_changed.emit(value)
+            )
+            self.appearance_group.addAction(action)
+            appearance_menu.addAction(action)
+            self.appearance_actions[mode] = action
 
         view_menu.addSeparator()
         self.lock_action = QAction("锁定阅读", self)

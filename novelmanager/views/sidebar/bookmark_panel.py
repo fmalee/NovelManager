@@ -1,7 +1,7 @@
-"""书签面板：列表展示书签摘要，悬停显示删除按钮，点击条目跳转。"""
+"""书签面板：两行条目（行号 + 摘要），悬停显示删除图标，点击跳转。"""
 
-from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtGui import QPainter, QPalette
+from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPalette
 from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
@@ -12,11 +12,12 @@ from PySide6.QtWidgets import (
 )
 
 from novelmanager.models.bookmark import Bookmark
+from novelmanager.views.theme import METRICS, colors_for_palette
 from novelmanager.views.widgets.section_title import SectionTitle
 
 # 删除图标的点击热区：与委托绘制的图标位置保持一致。
 _ICON_SIZE = 16
-_ICON_MARGIN = 6
+_ICON_MARGIN = METRICS.gap_s
 
 
 def _icon_rect(option) -> QRect:
@@ -30,18 +31,89 @@ def _icon_rect(option) -> QRect:
 
 
 class _BookmarkDelegate(QStyledItemDelegate):
-    """鼠标悬停在书签条目上时，在右侧画一个删除图标。"""
+    """自绘两行条目，并在悬停时于右侧画一个删除图标。"""
+
+    def sizeHint(self, option, index) -> QSize:
+        return QSize(option.rect.width(), METRICS.bookmark_row_height)
 
     def paint(self, painter, option, index) -> None:
-        super().paint(painter, option, index)
-        if index.data(Qt.ItemDataRole.UserRole) is None:
-            return
-        if not (option.state & QStyle.StateFlag.State_MouseOver):
-            return
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText))
-        painter.drawText(_icon_rect(option), Qt.AlignmentFlag.AlignCenter, "✕")
+        colors = colors_for_palette(option.palette)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+
+        background = None
+        if selected:
+            background = QColor(colors.selected)
+        elif hover:
+            background = QColor(colors.hover)
+        if background is not None:
+            radius = METRICS.radius_small
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(background)
+            painter.drawRoundedRect(
+                option.rect.adjusted(1, 1, -1, -1), radius, radius
+            )
+
+        line = index.data(Qt.ItemDataRole.UserRole)
+        if line is None:
+            painter.setPen(QColor(colors.secondary))
+            painter.drawText(
+                option.rect,
+                Qt.AlignmentFlag.AlignCenter,
+                index.data(Qt.ItemDataRole.DisplayRole) or "暂无书签",
+            )
+            painter.restore()
+            return
+
+        text_color = QColor(colors.selected_text if selected else colors.text)
+        muted = QColor(colors.selected_text if selected else colors.secondary)
+        if selected:
+            muted.setAlpha(170)
+
+        inner = option.rect.adjusted(
+            METRICS.gap_m,
+            METRICS.gap_xs,
+            -(_ICON_SIZE + _ICON_MARGIN),
+            -METRICS.gap_xs,
+        )
+        title_font = QFont(option.font)
+        title_font.setPixelSize(METRICS.font_small)
+        painter.setFont(title_font)
+        painter.setPen(muted)
+        title_height = QFontMetrics(title_font).height()
+        painter.drawText(
+            QRect(inner.left(), inner.top(), inner.width(), title_height),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            f"第 {line} 行",
+        )
+
+        body_font = QFont(option.font)
+        body_font.setPixelSize(METRICS.font_base)
+        painter.setFont(body_font)
+        painter.setPen(text_color)
+        summary = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        body_rect = QRect(
+            inner.left(),
+            inner.top() + title_height + 2,
+            inner.width(),
+            inner.height() - title_height - 2,
+        )
+        painter.drawText(
+            body_rect,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+            QFontMetrics(body_font).elidedText(
+                summary, Qt.TextElideMode.ElideRight, inner.width()
+            ),
+        )
+
+        if hover:
+            painter.setFont(title_font)
+            painter.setPen(muted)
+            painter.drawText(
+                _icon_rect(option), Qt.AlignmentFlag.AlignCenter, "✕"
+            )
         painter.restore()
 
 
@@ -78,17 +150,27 @@ class BookmarkPanel(QWidget):
 
         self.title = SectionTitle("书签", self)
         self.list = _BookmarkList(self)
-        self.list.setAlternatingRowColors(True)
+        self.list.setObjectName("bookmarkList")
+        self.list.setUniformItemSizes(True)
+        self.list.setAlternatingRowColors(False)
         self.list.setMouseTracking(True)
         self.list.viewport().setMouseTracking(True)
         self.list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.list.setTextElideMode(Qt.TextElideMode.ElideRight)
-        self.list.setStyleSheet("QListWidget::item { padding: 3px 22px 3px 2px; }")
+        # 摘要由委托自行省略，不需要横向滚动条。
+        self.list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         self.list.setItemDelegate(_BookmarkDelegate(self.list))
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+        )
+        layout.setSpacing(METRICS.gap_s)
         layout.addWidget(self.title)
         layout.addWidget(self.list, 1)
 
@@ -101,13 +183,12 @@ class BookmarkPanel(QWidget):
         bookmarks: list[Bookmark],
         summaries: dict[int, str] | None = None,
     ) -> None:
-        """summaries 以行号为键，展示该行去掉行首缩进后的文字。"""
+        """summaries 以行号为键，作为条目的第二行摘要。"""
         self.title.setText(f"书签（{len(bookmarks)}）" if bookmarks else "书签")
         self.list.clear()
         if not bookmarks:
             placeholder = QListWidgetItem("暂无书签")
             placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
-            placeholder.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.list.addItem(placeholder)
             return
         for bookmark in bookmarks:

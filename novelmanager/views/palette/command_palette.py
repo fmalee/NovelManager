@@ -12,10 +12,9 @@ from PySide6.QtWidgets import (
 )
 
 from novelmanager.models.shelf_model import PaletteEntry
+from novelmanager.views.theme import METRICS
 
 _PATH_ROLE = Qt.ItemDataRole.UserRole
-_PALETTE_WIDTH = 560
-_PALETTE_HEIGHT = 380
 
 
 class CommandPalette(QDialog):
@@ -24,10 +23,11 @@ class CommandPalette(QDialog):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setObjectName("commandPalette")
         self.setWindowFlags(
             Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
         )
-        self.resize(_PALETTE_WIDTH, _PALETTE_HEIGHT)
+        self.resize(METRICS.palette_width, METRICS.palette_height)
 
         self.input = QLineEdit(self)
         self.input.setPlaceholderText("输入书名、作者或标签…")
@@ -39,27 +39,15 @@ class CommandPalette(QDialog):
         self.results.setUniformItemSizes(True)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+        )
+        layout.setSpacing(METRICS.gap_s)
         layout.addWidget(self.input)
         layout.addWidget(self.results, 1)
-
-        # 边框与分隔线使用调色板颜色，深浅主题下都不会出现突兀的死灰。
-        self.setStyleSheet(
-            "CommandPalette {"
-            " background: palette(window);"
-            " border: 1px solid palette(mid);"
-            " }"
-            "QLineEdit {"
-            " font-size: 15px;"
-            " padding: 6px;"
-            " background: palette(base);"
-            " border: 1px solid palette(mid);"
-            " border-radius: 4px;"
-            " }"
-            "QListWidget { border: none; }"
-            "QListWidget::item { padding: 4px; }"
-        )
 
         self.input.textChanged.connect(self.query_changed.emit)
         self.results.installEventFilter(self)

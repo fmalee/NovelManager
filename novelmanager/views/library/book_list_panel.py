@@ -21,6 +21,7 @@ from novelmanager.views.library.star_rating import (
     STAR_WIDTH,
     StarRatingDelegate,
 )
+from novelmanager.views.theme import METRICS
 from novelmanager.views.widgets.section_title import SectionTitle, make_secondary
 
 _BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
@@ -48,7 +49,6 @@ class _BookListTree(QTreeWidget):
         self.setAlternatingRowColors(True)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(False)
-        self.setStyleSheet("QTreeView::item { padding: 2px 2px; }")
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setColumnWidth(_RATING_COLUMN, STAR_WIDTH * 5 + 8)
@@ -89,7 +89,7 @@ class BookListPanel(QWidget):
         self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(6)
+        buttons.setSpacing(METRICS.gap_s)
         buttons.addWidget(self.title_label)
         buttons.addStretch(1)
         buttons.addWidget(self.refresh_button)
@@ -103,8 +103,13 @@ class BookListPanel(QWidget):
         make_secondary(self.status_label)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+            METRICS.panel_padding,
+        )
+        layout.setSpacing(METRICS.gap_s)
         layout.addLayout(buttons)
         layout.addWidget(self.tree, 1)
         layout.addWidget(self.status_label)

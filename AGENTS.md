@@ -13,6 +13,8 @@
 - 语言与运行时：Python；GUI 框架 PySide6；本地存储 SQLite3；文件编码探测使用 charset-normalizer。
 - 依赖选择标准：流行、维护活跃、可靠；新增或替换第三方库需说明理由并更新本节。
 - 编辑器控件：初版使用 PySide6 的 `QPlainTextEdit`，理由是 PySide6 原生组件、无额外依赖、大文件加载可控；若后续出现语法高亮、更强编辑能力等硬需求，再评估 `QScintilla`，切换时在本节记录理由与影响范围。
+- 已定决策：继续使用 PySide6，不迁移到 Web 壳（Electron／Tauri 等）。桌面原生容器足以支撑当前阅读与编辑需求，避免为视觉改造引入整套前端栈与包体成本。
+- 已定决策：视觉采用「现代阅读风」的设计令牌方案，颜色、间距、圆角、字号由 `views/theme.py` 统一生成 QPalette 与全局 QSS，不引入第三方 UI 框架。
 
 ## 架构约定
 
@@ -68,6 +70,7 @@ NovelManager/
 │   │   └── palette_controller.py # 快速检索浮层的唤出、防抖查询与打开
 │   ├── views/                   # 界面，仅依赖 Qt 与 models
 │   │   ├── main_window.py       # 主窗口布局与菜单
+│   │   ├── theme.py             # 设计令牌：颜色、间距、字号、圆角 → QPalette 与全局 QSS
 │   │   ├── editor/
 │   │   │   ├── editor_widget.py    # QPlainTextEdit 子类：缩进、锁定、空格翻页
 │   │   │   ├── editor_area.py      # 多标签容器与未保存标记
@@ -113,10 +116,13 @@ NovelManager/
 
 ### 界面与排版约定
 
-- 正文排版以长时间阅读为准：字号 15pt、行距 150%、页边距 20px，集中定义在 `editor_widget.py` 顶部常量，改动只改一处。
-- 面板小标题与提示文字统一走 `views/widgets/section_title.py` 的 `SectionTitle`／`make_secondary`，避免各处字号与颜色不一致。
+- 视觉走「现代阅读风」：浅色为暖米白底、柔和棕调强调色，深色偏蓝灰；圆角 6～10px，靠留白与描边分层，不用生硬的方框。
+- 颜色、间距、圆角、字号只在 `views/theme.py` 的 `LIGHT_COLORS`／`DARK_COLORS` 与 `METRICS` 中定义，视图里不得再写死颜色与边距；自绘控件用 `colors_for_palette()` 取同一套 token。
+- 尺度基准：间距取 8～12px 级，控件高 30px，标签栏 34px 且单标签最小宽 120px，列表行高 30px，书签条目 40px（两行：行号 + 摘要），面板内边距 12px，图标按钮点击区不小于 24px。
+- 正文排版以长时间阅读为准：字体族、字号 15pt、行距 150%、页边距 20px 由 `views/theme.py` 的 `READING_*` 常量定义，`editor_widget.py` 只引用。
+- 外观由 `appearance.mode` 控制（跟随系统／浅色／深色），在「视图 → 外观」切换并持久化；跟随系统时监听 `colorSchemeChanged` 重新应用。
+- 面板小标题与提示文字统一走 `views/widgets/section_title.py` 的 `SectionTitle`／`make_secondary`（以 `role` 属性交给全局 QSS）。
 - 状态栏是状态提示的唯一出口：打开文件只报文件名、编码与字数，阅读进度以常驻的「行 x / y」显示，不逐次弹消息。
-- 界面配色尽量取 `palette()` 角色而非硬编码颜色，保证深浅主题下都可读。
 
 ## 文本与编码规范
 

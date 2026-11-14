@@ -1,15 +1,14 @@
 """五星评分：绘制空心／实心星，点击星星回传分数。"""
 
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QStyledItemDelegate
+
+from novelmanager.views.theme import METRICS
 
 STAR_COUNT = 5
 STAR_WIDTH = 16
 RATING_ROLE = Qt.ItemDataRole.UserRole + 2
-
-_FILLED_COLOR = QColor("#d4a017")
-_EMPTY_COLOR = QColor("#9a9a9a")
 
 
 class StarRatingDelegate(QStyledItemDelegate):
@@ -22,14 +21,16 @@ class StarRatingDelegate(QStyledItemDelegate):
         if book_id is None:
             return
         rating = int(index.data(RATING_ROLE) or 0)
+        filled_color = option.palette.color(QPalette.ColorRole.Highlight)
+        empty_color = option.palette.color(QPalette.ColorRole.PlaceholderText)
         painter.save()
         font = painter.font()
-        font.setPixelSize(14)
+        font.setPixelSize(METRICS.font_title)
         painter.setFont(font)
         left = option.rect.left() + 4
         for star in range(STAR_COUNT):
             filled = star < rating
-            painter.setPen(_FILLED_COLOR if filled else _EMPTY_COLOR)
+            painter.setPen(filled_color if filled else empty_color)
             painter.drawText(
                 QRectF(
                     left + star * STAR_WIDTH,
