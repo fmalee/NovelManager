@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from novelmanager.constants import WORK_ENCODING
 from novelmanager.models.bookmark import Bookmark
 from novelmanager.models.chapter import Chapter
+from novelmanager.models.chapter_model import ChapterListModel
 from novelmanager.models.document import Document
 from novelmanager.models.session import SessionState, SessionTab
 from novelmanager.services import (
@@ -37,6 +38,23 @@ from novelmanager.views.main_window import MainWindow
 
 # 阅读时间只需分钟级精度：用较长防抖合并连续翻页，避免每移动一次光标就写库。
 _READ_STAMP_DELAY_MS = 60_000
+
+# 大文件分片载入：首段足够铺满首屏即可先读，其余按块追加并让出事件循环。
+_STREAM_FIRST_CHARS = 200_000
+_STREAM_CHUNK_CHARS = 600_000
+
+
+class _StreamTask:
+    """一次分片载入的进度与完成回调。"""
+
+    __slots__ = ("editor", "text", "offset", "name", "on_done")
+
+    def __init__(self, editor: EditorWidget, text: str, name: str, on_done) -> None:
+        self.editor = editor
+        self.text = text
+        self.offset = 0
+        self.name = name
+        self.on_done = on_done
 
 
 class _LoadThread(QThread):
@@ -106,6 +124,15 @@ class EditorController(QObject):
         self._tracked_editors: set[EditorWidget] = set()
         self._dirty_bookmark_editors: set[EditorWidget] = set()
         self._session_row_ids: dict[EditorWidget, int] = {}
+        self._chapter_models: dict[EditorWidget, ChapterListModel] = {}
+        self._empty_chapters = ChapterListModel(self)
+        self._empty_chapters.set_chapters([], placeholder="尚未提取章节")
+        self._stream_tasks: list[_StreamTask] = []
+        self._stream_timer = QTimer(self)
+        self._stream_timer.setInterval(0)
+        self._stream_timer.timeout.connect(self._pump_stream)
+        self._closing = False
+        self._restoring = False
         self._progress_dirty: set[EditorWidget] = set()
         self._restore_queue: list[SessionTab] = []
         self._restore_active = 0
@@ -177,6 +204,8 @@ class EditorController(QObject):
         self._restore_queue = list(state.tabs)
         self._restore_active = state.active_index
         self._restore_skipped = 0
+        # 恢复期间不覆写会话，避免中途退出把尚未恢复的标签丢掉。
+        self._restoring = True
         self._restore_next()
         return len(state.tabs)
 
@@ -210,22 +239,35 @@ class EditorController(QObject):
     def _on_restore_loaded(self, tab: SessionTab, text: str, encoding: str) -> None:
         document = Document(path=tab.path, encoding=encoding)
         editor = self.area.new_tab(document)
-        editor.load_text(tab.draft if tab.draft is not None else text)
+        self._track_editor(editor)
         if tab.title:
             self.area.set_tab_title(editor, tab.title)
+        content = tab.draft if tab.draft is not None else text
+        name = tab.path.name if tab.path is not None else "草稿"
+        self._stream_into(
+            editor,
+            content,
+            name,
+            lambda: self._finish_restore_tab(tab, editor, content),
+        )
+
+    def _finish_restore_tab(
+        self, tab: SessionTab, editor: EditorWidget, content: str
+    ) -> None:
         editor.document().setModified(tab.modified)
-        self._track_editor(editor)
         if tab.row_id is not None:
             self._session_row_ids[editor] = tab.row_id
-        self._sync_metadata(editor, editor.toPlainText())
+        self._sync_metadata(editor, content)
         self._sync_tab_title(editor)
         if self._mark_book_read(editor):
             self.library_changed.emit()
-        document.bookmarks = [
-            bookmark
-            for bookmark in bookmark_repository.list_bookmarks(tab.path)
-            if bookmark.line <= editor.blockCount()
-        ]
+        document = editor.document_state
+        if tab.path is not None:
+            document.bookmarks = [
+                bookmark
+                for bookmark in bookmark_repository.list_bookmarks(tab.path)
+                if bookmark.line <= editor.blockCount()
+            ]
         self._restore_cursor(editor, tab.progress_line)
         self._start_chapter_parse(editor)
         self._restore_next()
@@ -258,6 +300,7 @@ class EditorController(QObject):
         editor.document_state.progress_line = line
 
     def _finish_restore(self) -> None:
+        self._restoring = False
         if self.area.count() == 0:
             self.new_tab()
         self.area.setCurrentIndex(
@@ -276,7 +319,7 @@ class EditorController(QObject):
         """收集当前标签状态写入数据库，退出时与测试中手动调用均走这里。"""
         self._flush_progress()
         self._flush_bookmarks()
-        if self.area.count() == 0:
+        if self._restoring or self.area.count() == 0:
             return
 
         tabs: list[SessionTab] = []
@@ -372,6 +415,9 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         if editor is None:
             return False
+        if editor.is_loading():
+            self.window.statusBar().showMessage("文档正在载入，请稍后保存", 3000)
+            return False
         document = editor.document_state
         if document.path is None and not self._ask_save_path(document):
             return False
@@ -392,6 +438,9 @@ class EditorController(QObject):
             return
         editor = self.area.current_editor()
         if editor is None:
+            return
+        if editor.is_loading():
+            self.window.statusBar().showMessage("文档正在载入，载入完成后再查找", 3000)
             return
         cursor = editor.textCursor()
         if cursor.hasSelection():
@@ -418,6 +467,9 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         pattern = self.find_bar.find_text()
         if editor is None or not pattern:
+            return
+        if editor.is_loading():
+            self.window.statusBar().showMessage("文档正在载入，载入完成后再替换", 3000)
             return
         if self._locked:
             self.window.statusBar().showMessage("已锁定，无法替换文本", 3000)
@@ -447,6 +499,9 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         pattern = self.find_bar.find_text()
         if editor is None or not pattern:
+            return
+        if editor.is_loading():
+            self.window.statusBar().showMessage("文档正在载入，载入完成后再查找", 3000)
             return
 
         text = editor.toPlainText()
@@ -485,6 +540,9 @@ class EditorController(QObject):
     def tidy_current(self) -> None:
         editor = self.area.current_editor()
         if editor is None:
+            return
+        if editor.is_loading():
+            self.window.statusBar().showMessage("文档正在载入，载入完成后再整理", 3000)
             return
         if self._locked:
             self.window.statusBar().showMessage("已锁定，无法整理文本", 3000)
@@ -574,21 +632,79 @@ class EditorController(QObject):
             editor.cursorPositionChanged.connect(
                 lambda target=editor: self._on_cursor_moved(target)
             )
+        if editor not in self._chapter_models:
+            # 章节模型跟着标签走：切换标签只换模型，不重建几千条章节。
+            model = ChapterListModel(self)
+            model.set_chapters(
+                editor.document_state.chapters, placeholder="尚未提取章节"
+            )
+            self._chapter_models[editor] = model
         editor.set_locked(self._locked)
         self._block_counts[editor] = editor.blockCount()
 
+    def _stream_into(
+        self, editor: EditorWidget, text: str, name: str, on_done
+    ) -> None:
+        """按块把文本写进编辑器：首段先可读，其余在事件循环里逐段追加。"""
+        editor.set_loading(True)
+        first = text[:_STREAM_FIRST_CHARS]
+        editor.begin_stream_load(first)
+        task = _StreamTask(editor, text, name, on_done)
+        task.offset = len(first)
+        self._stream_tasks.append(task)
+        self._update_stream_status(task)
+        self._stream_timer.start()
+
+    def _pump_stream(self) -> None:
+        if not self._stream_tasks:
+            self._stream_timer.stop()
+            return
+        task = self._stream_tasks[0]
+        if self.area.indexOf(task.editor) < 0:
+            # 标签在载入途中被关闭，丢弃剩余内容。
+            self._stream_tasks.pop(0)
+            return
+        chunk = task.text[task.offset : task.offset + _STREAM_CHUNK_CHARS]
+        if chunk:
+            task.editor.append_stream_chunk(chunk)
+            task.offset += len(chunk)
+        self._update_stream_status(task)
+        if task.offset >= len(task.text):
+            self._stream_tasks.pop(0)
+            task.editor.end_stream_load()
+            task.editor.set_loading(False)
+            task.on_done()
+
+    def _update_stream_status(self, task: _StreamTask) -> None:
+        total = len(task.text)
+        percent = 100 if total == 0 else int(task.offset * 100 / total)
+        self.window.statusBar().showMessage(f"正在载入 {task.name}… {percent}%")
+
     def _refresh_sidebar(self) -> None:
+        # 关闭标签期间先不刷新：等文档销毁与标签切换结束，再统一刷新一次。
+        if self._closing:
+            return
         editor = self.area.current_editor()
         if editor is None:
-            self.chapter_panel.set_chapters([])
+            self.chapter_panel.set_model(self._empty_chapters)
             self.bookmark_panel.set_bookmarks([])
             return
         self._block_counts[editor] = editor.blockCount()
         document = editor.document_state
-        self.chapter_panel.set_chapters(document.chapters)
+        self.chapter_panel.set_model(self._chapter_model(editor))
         self.bookmark_panel.set_bookmarks(
             document.bookmarks, self._bookmark_summaries(editor)
         )
+
+    def _chapter_model(self, editor: EditorWidget) -> ChapterListModel:
+        model = self._chapter_models.get(editor)
+        if model is None:
+            model = ChapterListModel(self)
+            model.set_chapters(
+                editor.document_state.chapters, placeholder="尚未提取章节"
+            )
+            self._chapter_models[editor] = model
+        return model
 
     def _bookmark_summaries(self, editor: EditorWidget) -> dict[int, str]:
         """书签以该行去掉行首缩进后的文字作为摘要，行号只用于定位。"""
@@ -615,8 +731,10 @@ class EditorController(QObject):
         if self.area.indexOf(editor) < 0:
             return
         editor.document_state.chapters = chapters
-        if editor is self.area.current_editor():
-            self.chapter_panel.set_chapters(chapters)
+        # 章节模型按标签缓存，落到对应模型；当前展示的模型会自动刷新标题。
+        self._chapter_model(editor).set_chapters(
+            chapters, placeholder="尚未提取章节"
+        )
 
     def add_bookmark(self) -> None:
         editor = self.area.current_editor()
@@ -763,22 +881,40 @@ class EditorController(QObject):
                         return
 
         self._flush_bookmarks()
-        for editor in editors:
-            row_id = self._session_row_ids.pop(editor, None)
-            if row_id is not None:
-                session_store.delete_tab(row_id)
-            self._tracked_editors.discard(editor)
-            self._block_counts.pop(editor, None)
-            self._dirty_bookmark_editors.discard(editor)
-            self._progress_dirty.discard(editor)
-            self._read_stamp_pending.discard(editor)
-            index = self.area.indexOf(editor)
-            if index >= 0:
-                self.area.removeTab(index)
+        # 先把显示切到保留的标签，并在关闭期间跳过侧栏刷新；
+        # 文档销毁与章节列表重建不再叠加在同一轮事件里。
+        self._closing = True
+        try:
+            survivors = [
+                self.area.widget(index)
+                for index in range(self.area.count())
+                if self.area.widget(index) not in editors
+            ]
+            if self.area.currentWidget() in editors and survivors:
+                self.area.setCurrentWidget(survivors[0])
+            for editor in editors:
+                row_id = self._session_row_ids.pop(editor, None)
+                if row_id is not None:
+                    session_store.delete_tab(row_id)
+                self._tracked_editors.discard(editor)
+                self._chapter_models.pop(editor, None)
+                self._block_counts.pop(editor, None)
+                self._dirty_bookmark_editors.discard(editor)
+                self._progress_dirty.discard(editor)
+                self._read_stamp_pending.discard(editor)
+                self._stream_tasks = [
+                    task for task in self._stream_tasks if task.editor is not editor
+                ]
+                index = self.area.indexOf(editor)
+                if index >= 0:
+                    self.area.removeTab(index)
+        finally:
+            self._closing = False
         if self.area.count() == 0:
             # 保持至少一个编辑页，避免出现无标签的空窗口。
             self.new_tab()
-        self._refresh_sidebar()
+        # 延后到下一轮事件再刷新侧栏，避免关闭卡顿。
+        QTimer.singleShot(0, self._refresh_sidebar)
 
     def _is_unsaved(self, editor: EditorWidget) -> bool:
         document = editor.document_state
@@ -872,6 +1008,9 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         if editor is None or self._locked:
             return
+        if editor.is_loading():
+            self.window.statusBar().showMessage("文档正在载入，请稍后再改", 3000)
+            return
         document = editor.document_state
         if document.path is None:
             self._refresh_metadata_bar()
@@ -926,8 +1065,19 @@ class EditorController(QObject):
     def _on_loaded(self, path: Path, text: str, encoding: str) -> None:
         document = Document(path=path, encoding=encoding)
         editor = self.area.new_tab(document)
-        editor.load_text(text)
         self._track_editor(editor)
+        # 先分片显示正文，元数据、书签与章节等重活放到载入完成后。
+        self._stream_into(
+            editor,
+            text,
+            path.name,
+            lambda: self._finish_open(editor, path, text, encoding),
+        )
+
+    def _finish_open(
+        self, editor: EditorWidget, path: Path, text: str, encoding: str
+    ) -> None:
+        document = editor.document_state
         self._sync_metadata(editor, text)
         self._sync_tab_title(editor)
         document.bookmarks = [
@@ -935,10 +1085,11 @@ class EditorController(QObject):
             for bookmark in bookmark_repository.list_bookmarks(path)
             if bookmark.line <= editor.blockCount()
         ]
-        self._refresh_sidebar()
+        if editor is self.area.current_editor():
+            self._refresh_sidebar()
+            self._update_book_title()
+            self._refresh_metadata_bar()
         self._start_chapter_parse(editor)
-        self._update_book_title()
-        self._refresh_metadata_bar()
         if self._mark_book_read(editor):
             self.library_changed.emit()
         message = f"已打开 {path.name}"

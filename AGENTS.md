@@ -41,6 +41,7 @@ NovelManager/
 │   │   ├── document.py          # 编辑文档状态（来源路径、编码）
 │   │   ├── search_rule.py       # 搜索／整理规则定义（标签、正则、替换）
 │   │   ├── chapter.py           # 章节条目（标题、行号）
+│   │   ├── chapter_model.py     # 章节列表模型：按标签缓存，供右侧栏展示
 │   │   ├── bookmark.py          # 书签（行号、备注）
 │   │   ├── session.py           # 标签会话与未保存草稿
 │   │   └── shelf_model.py       # 书架／历史／追更共用的列表模型

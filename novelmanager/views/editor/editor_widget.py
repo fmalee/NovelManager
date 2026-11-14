@@ -48,6 +48,8 @@ class EditorWidget(QPlainTextEdit):
         self.document_state = document if document is not None else Document()
         self._search_regex: QRegularExpression | None = None
         self._locked = False
+        self._loading = False
+        self._stream_cursor: QTextCursor | None = None
         self._block_format = QTextBlockFormat()
         self._block_format.setLineHeight(
             _READING_LINE_HEIGHT, _PROPORTIONAL_HEIGHT
@@ -60,6 +62,8 @@ class EditorWidget(QPlainTextEdit):
         # 空文档也要先套排版，首个段落才能与载入后的文本一致。
         self._apply_reading_format()
         self.document().clearUndoRedoStacks()
+        # 套排版会触发 modified，空标签本身不应算作未保存改动。
+        self.document().setModified(False)
 
         self.verticalScrollBar().valueChanged.connect(self._refresh_search_highlights)
         self.textChanged.connect(self._refresh_search_highlights)
@@ -74,6 +78,10 @@ class EditorWidget(QPlainTextEdit):
             # 只读状态下其余按键交给基类处理，避免绕过程序化修改文本。
             super().keyPressEvent(event)
             return
+        if self.isReadOnly():
+            # 载入中不接受输入，否则会与正在追加的分片交错。
+            super().keyPressEvent(event)
+            return
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             self._newline_with_indent()
             return
@@ -82,7 +90,15 @@ class EditorWidget(QPlainTextEdit):
     def set_locked(self, locked: bool) -> None:
         """锁定只关闭输入，保留光标移动与滚动，供阅读时翻页。"""
         self._locked = locked
-        self.setReadOnly(locked)
+        self.setReadOnly(locked or self._loading)
+
+    def set_loading(self, loading: bool) -> None:
+        """分片载入期间保持只读，避免用户输入与追加的文本交错。"""
+        self._loading = loading
+        self.setReadOnly(loading or self._locked)
+
+    def is_loading(self) -> bool:
+        return self._loading
 
     def contextMenuEvent(self, event) -> None:
         menu = self.createStandardContextMenu()
@@ -104,6 +120,45 @@ class EditorWidget(QPlainTextEdit):
         finally:
             self.setUpdatesEnabled(True)
         self.moveCursor(QTextCursor.MoveOperation.Start)
+
+    def begin_stream_load(self, first_text: str) -> None:
+        """分片载入的首段：先让首屏可读，其余内容由调用方逐段追加。"""
+        self.setUpdatesEnabled(False)
+        try:
+            self.setPlainText(first_text)
+            self._apply_reading_format()
+            self.document().clearUndoRedoStacks()
+            # 载入属于打开动作，不应把文档标成未保存。
+            self.document().setModified(False)
+        finally:
+            self.setUpdatesEnabled(True)
+        self._stream_cursor = QTextCursor(self.document())
+        self._stream_cursor.movePosition(QTextCursor.MoveOperation.End)
+        self.moveCursor(QTextCursor.MoveOperation.Start)
+
+    def append_stream_chunk(self, text: str) -> None:
+        """追加一段文本，只给新增段落套行距，避免整篇重排拖慢载入。"""
+        if not text or self._stream_cursor is None:
+            return
+        self.setUpdatesEnabled(False)
+        try:
+            start = self.document().characterCount() - 1
+            self._stream_cursor.insertText(text)
+            formatter = QTextCursor(self.document())
+            formatter.setPosition(start)
+            formatter.setPosition(
+                self.document().characterCount() - 1,
+                QTextCursor.MoveMode.KeepAnchor,
+            )
+            formatter.mergeBlockFormat(self._block_format)
+        finally:
+            self.setUpdatesEnabled(True)
+        self.viewport().update()
+
+    def end_stream_load(self) -> None:
+        self._stream_cursor = None
+        self.document().clearUndoRedoStacks()
+        self.document().setModified(False)
 
     def replace_text_undoable(self, text: str) -> None:
         """整体替换文本，同时保留撤销记录。"""
