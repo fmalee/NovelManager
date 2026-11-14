@@ -5,7 +5,13 @@ from string import Template
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import (
+    QApplication,
+    QProxyStyle,
+    QStyle,
+    QStyleFactory,
+    QTabBar,
+)
 
 from novelmanager.constants import (
     APPEARANCE_MODE_DARK,
@@ -358,8 +364,45 @@ def build_stylesheet(theme: Theme) -> str:
     return _QSS.substitute(values)
 
 
+class ReadingStyle(QProxyStyle):
+    """沿用平台样式，只收敛标签栏的两处平台差异。
+
+    macOS 默认把标签关闭按钮放在左侧、内容不足时整排标签居中，
+    与桌面阅读器的习惯不一致，这里统一成「关闭在右、标签靠左」。
+    """
+
+    def __init__(self, base: QStyle | None = None) -> None:
+        super().__init__(base)
+        # QProxyStyle 不接管 base 的所有权，保留引用避免被 Python 回收。
+        self._base = base
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None) -> int:
+        if hint == QStyle.StyleHint.SH_TabBar_CloseButtonPosition:
+            return QTabBar.ButtonPosition.RightSide.value
+        if hint == QStyle.StyleHint.SH_TabBar_Alignment:
+            return Qt.AlignmentFlag.AlignLeft.value
+        return super().styleHint(hint, option, widget, returnData)
+
+
+def install_style(app: QApplication) -> None:
+    """在窗口创建前替换样式，让标签栏按统一习惯布局；重复调用无副作用。"""
+    if getattr(app, "_reading_style", False):
+        return
+    base = QStyleFactory.create(app.style().objectName())
+    app.setStyle(ReadingStyle(base))
+    app._reading_style = True
+    # 若已有标签栏是在旧样式下创建的，重新生成一次关闭按钮。
+    for widget in app.allWidgets():
+        if not isinstance(widget, QTabBar) or not widget.tabsClosable():
+            continue
+        if widget.tabButton(0, QTabBar.ButtonPosition.LeftSide) is not None:
+            widget.setTabsClosable(False)
+            widget.setTabsClosable(True)
+
+
 def apply_theme(app: QApplication, theme: Theme) -> None:
     """应用调色板、默认字号与全局样式表；启动时与切换外观时都走这里。"""
+    install_style(app)
     app.setPalette(build_palette(theme))
     font = QFont(app.font())
     font.setPixelSize(theme.metrics.font_base)
