@@ -36,6 +36,7 @@ NovelManager/
 │   ├── constants.py             # 全局常量与默认值（编码、缩进等）
 │   ├── models/                  # 纯数据与 Qt item model，不含 IO 与业务
 │   │   ├── book.py              # 小说元数据（名称/作者/标签/评分/字数/进度）
+│   │   ├── document.py          # 编辑文档状态（来源路径、编码）
 │   │   ├── chapter.py           # 章节条目（标题、行号）
 │   │   ├── bookmark.py          # 书签（行号、备注）
 │   │   ├── session.py           # 标签会话与未保存草稿

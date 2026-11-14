@@ -2,6 +2,7 @@
 
 from PySide6.QtWidgets import QTabWidget
 
+from novelmanager.models.document import Document
 from novelmanager.views.editor.editor_widget import EditorWidget
 
 
@@ -12,10 +13,25 @@ class EditorArea(QTabWidget):
         self.setMovable(True)
         self._untitled_count = 0
 
-    def new_tab(self) -> EditorWidget:
-        self._untitled_count += 1
-        editor = EditorWidget(self)
-        index = self.addTab(editor, f"未命名 {self._untitled_count}")
+    def new_tab(self, document: Document | None = None) -> EditorWidget:
+        document = document or Document()
+        editor = EditorWidget(document, self)
+        index = self.addTab(editor, self._tab_title(document))
         self.setCurrentIndex(index)
         editor.setFocus()
         return editor
+
+    def current_editor(self) -> EditorWidget | None:
+        widget = self.currentWidget()
+        return widget if isinstance(widget, EditorWidget) else None
+
+    def set_tab_title(self, editor: EditorWidget, title: str) -> None:
+        index = self.indexOf(editor)
+        if index >= 0:
+            self.setTabText(index, title)
+
+    def _tab_title(self, document: Document) -> str:
+        if document.path is not None:
+            return document.title
+        self._untitled_count += 1
+        return f"未命名 {self._untitled_count}"
