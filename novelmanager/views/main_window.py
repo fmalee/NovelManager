@@ -9,12 +9,14 @@ from novelmanager.models.book import Book
 from novelmanager.models.search_rule import SearchRule
 from novelmanager.views.editor.editor_area import EditorArea
 from novelmanager.views.editor.find_replace_bar import FindReplaceBar
+from novelmanager.views.library.shelf_panel import ShelfPanel
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
 
 
 class MainWindow(QMainWindow):
     open_requested = Signal()
+    shelf_open_requested = Signal()
     save_requested = Signal()
     find_requested = Signal()
     tidy_requested = Signal()
@@ -44,6 +46,7 @@ class MainWindow(QMainWindow):
         self.lock_label.setVisible(False)
         self.statusBar().addPermanentWidget(self.lock_label)
 
+        self._build_shelf()
         self._build_sidebar()
         self._build_menu()
 
@@ -63,6 +66,15 @@ class MainWindow(QMainWindow):
             "已锁定，空格向下翻页，Shift+空格向上翻页" if locked else "已解锁，可继续编辑",
             4000,
         )
+
+    def _build_shelf(self) -> None:
+        self.shelf_panel = ShelfPanel(self)
+        self.shelf = QDockWidget("书架", self)
+        self.shelf.setObjectName("shelf")
+        self.shelf.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea)
+        self.shelf.setWidget(self.shelf_panel)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.shelf)
+        self.resizeDocks([self.shelf], [320], Qt.Orientation.Horizontal)
 
     def _build_sidebar(self) -> None:
         self.chapter_panel = ChapterPanel(self)
@@ -88,6 +100,12 @@ class MainWindow(QMainWindow):
         self.open_action.setShortcut(QKeySequence.StandardKey.Open)
         self.open_action.triggered.connect(lambda: self.open_requested.emit())
         file_menu.addAction(self.open_action)
+
+        self.shelf_open_action = QAction("打开书架目录…", self)
+        self.shelf_open_action.triggered.connect(
+            lambda: self.shelf_open_requested.emit()
+        )
+        file_menu.addAction(self.shelf_open_action)
 
         self.save_action = QAction("保存", self)
         self.save_action.setShortcut(QKeySequence.StandardKey.Save)
@@ -130,6 +148,14 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.lock_action)
 
         view_menu = self.menuBar().addMenu("视图")
+
+        self.shelf_action = QAction("显示书架", self)
+        self.shelf_action.setCheckable(True)
+        self.shelf_action.setChecked(True)
+        self.shelf_action.setShortcut(QKeySequence("Ctrl+Shift+B"))
+        self.shelf_action.triggered.connect(lambda checked: self.shelf.setVisible(checked))
+        self.shelf.visibilityChanged.connect(self.shelf_action.setChecked)
+        view_menu.addAction(self.shelf_action)
 
         self.sidebar_action = QAction("显示侧栏", self)
         self.sidebar_action.setCheckable(True)

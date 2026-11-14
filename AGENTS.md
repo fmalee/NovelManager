@@ -54,7 +54,7 @@ NovelManager/
 │   │   ├── tidy.py              # 一键整理流程
 │   │   ├── tidy_rules.py        # 可追加的正则整理规则与内置搜索正则
 │   │   ├── search.py            # 正则编译、查找下一个／上一个与全部替换
-│   │   ├── settings_store.py    # 应用设置（最后保存目录、窗口布局）
+│   │   ├── settings_store.py    # 应用设置（书架根目录等跨启动状态）
 │   │   └── session_store.py     # 会话与阅读进度持久化
 │   ├── controllers/             # 交互编排：连接视图与服务
 │   │   ├── main_controller.py

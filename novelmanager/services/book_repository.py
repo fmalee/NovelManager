@@ -108,3 +108,49 @@ def sync_metadata(path: Path, text: str) -> Book:
             metadata.rating = int(row["rating"])
 
     return metadata
+
+
+def list_books_under(root: Path) -> list[Book]:
+    """列出根目录（含子目录）下的书籍记录，直接读库、不访问文件。"""
+    _, root_relative = book_key(root)
+    with _connection() as conn:
+        if root_relative in ("", "."):
+            rows = conn.execute(
+                "SELECT * FROM books ORDER BY relative_path"
+            ).fetchall()
+        else:
+            prefix = _escape_like(root_relative.rstrip("/")) + "/%"
+            rows = conn.execute(
+                "SELECT * FROM books WHERE relative_path LIKE ? ESCAPE '\\' "
+                "ORDER BY relative_path",
+                (prefix,),
+            ).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
+def set_rating(book_id: int, rating: int) -> None:
+    """评分由用户在书架直接修改，写入时限制在 0～5 分。"""
+    value = min(max(0, rating), 5)
+    with _connection() as conn:
+        conn.execute(
+            "UPDATE books SET rating = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (value, book_id),
+        )
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _row_to_book(row) -> Book:
+    return Book(
+        book_id=int(row["id"]),
+        filename=row["filename"],
+        relative_path=row["relative_path"],
+        title=row["title"],
+        author=row["author"],
+        tags=[tag for tag in row["tags"].split(" ") if tag],
+        rating=int(row["rating"]),
+        word_count=int(row["word_count"]),
+        progress_line=int(row["progress_line"]),
+    )
