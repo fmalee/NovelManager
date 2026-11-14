@@ -118,8 +118,8 @@ class MainWindow(QMainWindow):
     def _build_shelf(self) -> None:
         # 书架、历史、追更共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
         self.shelf_panel = ShelfPanel(self)
-        self.history_panel = BookListPanel("历史", "还没有阅读记录", self)
-        self.following_panel = BookListPanel("追更", "没有带「追更」标签的书", self)
+        self.history_panel = BookListPanel("还没有阅读记录", self)
+        self.following_panel = BookListPanel("没有带「追更」标签的书", self)
 
         self.library_tabs = QTabWidget(self)
         # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。

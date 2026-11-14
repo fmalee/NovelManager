@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QPushButton,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -23,7 +23,7 @@ from novelmanager.views.library.star_rating import (
     RATING_ROLE,
 )
 from novelmanager.views.theme import METRICS
-from novelmanager.views.widgets.section_title import SectionTitle, make_secondary
+from novelmanager.views.widgets.section_title import make_secondary
 
 _BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
 _PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -39,7 +39,6 @@ class _ShelfTree(QTreeWidget):
         super().__init__(parent)
         self.setColumnCount(4)
         self.setHeaderLabels(["名称", "作者", "字数", "评分"])
-        self.setAlternatingRowColors(True)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(True)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -67,7 +66,6 @@ class _ShelfTree(QTreeWidget):
 
 
 class ShelfPanel(QWidget):
-    choose_root_requested = Signal()
     refresh_requested = Signal()
     book_activated = Signal(object)
     rating_changed = Signal(int, int)
@@ -75,18 +73,6 @@ class ShelfPanel(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._items_by_book_id: dict[int, QTreeWidgetItem] = {}
-
-        self.title_label = SectionTitle("书架", self)
-        self.open_button = QPushButton("打开目录…", self)
-        self.refresh_button = QPushButton("刷新", self)
-        self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
-
-        buttons = QHBoxLayout()
-        buttons.setSpacing(METRICS.gap_s)
-        buttons.addWidget(self.title_label)
-        buttons.addStretch(1)
-        buttons.addWidget(self.open_button)
-        buttons.addWidget(self.refresh_button)
 
         self.root_label = QLabel("尚未选择目录", self)
         self.root_label.setToolTip("")
@@ -100,6 +86,17 @@ class ShelfPanel(QWidget):
         self.status_label.setWordWrap(True)
         make_secondary(self.status_label)
 
+        # 刷新只重新读库，不扫盘；放在统计文字右侧，顶部不再单独占一条工具条。
+        self.refresh_button = QToolButton(self)
+        self.refresh_button.setText("刷新")
+        self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
+        self.refresh_button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(METRICS.gap_s)
+        status_row.addWidget(self.status_label, 1)
+        status_row.addWidget(self.refresh_button)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(
             METRICS.panel_padding,
@@ -108,12 +105,10 @@ class ShelfPanel(QWidget):
             METRICS.panel_padding,
         )
         layout.setSpacing(METRICS.gap_s)
-        layout.addLayout(buttons)
         layout.addWidget(self.root_label)
         layout.addWidget(self.tree, 1)
-        layout.addWidget(self.status_label)
+        layout.addLayout(status_row)
 
-        self.open_button.clicked.connect(self.choose_root_requested.emit)
         self.refresh_button.clicked.connect(self.refresh_requested.emit)
         self.tree.book_activated.connect(self.book_activated.emit)
         self.rating_delegate.rating_selected.connect(self._on_rating_selected)
@@ -130,7 +125,6 @@ class ShelfPanel(QWidget):
         self.root_label.setToolTip(str(root))
 
     def set_busy(self, busy: bool) -> None:
-        self.open_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
         if busy:
             self.status_label.setText("正在扫描目录…")

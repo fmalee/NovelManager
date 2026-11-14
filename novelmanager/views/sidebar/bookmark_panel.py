@@ -161,7 +161,6 @@ class BookmarkPanel(QWidget):
         self.list = _BookmarkList(self)
         self.list.setObjectName("bookmarkList")
         self.list.setUniformItemSizes(True)
-        self.list.setAlternatingRowColors(False)
         self.list.setMouseTracking(True)
         self.list.viewport().setMouseTracking(True)
         self.list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)

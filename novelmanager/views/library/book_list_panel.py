@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QPushButton,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -22,7 +22,7 @@ from novelmanager.views.library.star_rating import (
     StarRatingDelegate,
 )
 from novelmanager.views.theme import METRICS
-from novelmanager.views.widgets.section_title import SectionTitle, make_secondary
+from novelmanager.views.widgets.section_title import make_secondary
 
 _BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
 _PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -37,7 +37,7 @@ def format_read_time(value: str | None) -> str:
     return value[:16]
 
 
-class _BookListTree(QTreeWidget):
+class BookListTree(QTreeWidget):
     """平铺列表；回车与双击都能打开选中的书。"""
 
     book_activated = Signal(object)
@@ -46,7 +46,6 @@ class _BookListTree(QTreeWidget):
         super().__init__(parent)
         self.setColumnCount(5)
         self.setHeaderLabels(["名称", "作者", "字数", "评分", "最近阅读"])
-        self.setAlternatingRowColors(True)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -79,28 +78,28 @@ class BookListPanel(QWidget):
     book_activated = Signal(object)
     rating_changed = Signal(int, int)
 
-    def __init__(self, title: str, empty_text: str, parent=None) -> None:
+    def __init__(self, empty_text: str, parent=None) -> None:
         super().__init__(parent)
         self._items_by_book_id: dict[int, QTreeWidgetItem] = {}
         self._empty_text = empty_text
 
-        self.title_label = SectionTitle(title, self)
-        self.refresh_button = QPushButton("刷新", self)
-        self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
-
-        buttons = QHBoxLayout()
-        buttons.setSpacing(METRICS.gap_s)
-        buttons.addWidget(self.title_label)
-        buttons.addStretch(1)
-        buttons.addWidget(self.refresh_button)
-
-        self.tree = _BookListTree(self)
+        self.tree = BookListTree(self)
         self.rating_delegate = StarRatingDelegate(self)
         self.tree.setItemDelegateForColumn(_RATING_COLUMN, self.rating_delegate)
 
         self.status_label = QLabel("", self)
         self.status_label.setWordWrap(True)
         make_secondary(self.status_label)
+
+        self.refresh_button = QToolButton(self)
+        self.refresh_button.setText("刷新")
+        self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
+        self.refresh_button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(METRICS.gap_s)
+        status_row.addWidget(self.status_label, 1)
+        status_row.addWidget(self.refresh_button)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(
@@ -110,9 +109,8 @@ class BookListPanel(QWidget):
             METRICS.panel_padding,
         )
         layout.setSpacing(METRICS.gap_s)
-        layout.addLayout(buttons)
         layout.addWidget(self.tree, 1)
-        layout.addWidget(self.status_label)
+        layout.addLayout(status_row)
 
         self.refresh_button.clicked.connect(self.refresh_requested.emit)
         self.tree.book_activated.connect(self.book_activated.emit)

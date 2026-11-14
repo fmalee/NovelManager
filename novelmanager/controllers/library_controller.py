@@ -59,7 +59,6 @@ class LibraryController(QObject):
         self._root: Path | None = root.resolve() if root is not None else None
         self._scan_thread: _ScanThread | None = None
 
-        self.panel.choose_root_requested.connect(self.choose_root)
         self.panel.refresh_requested.connect(self.reload)
         self.panel.book_activated.connect(self._open_book)
         self.panel.rating_changed.connect(self.set_rating)

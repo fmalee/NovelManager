@@ -35,7 +35,6 @@ class CommandPalette(QDialog):
         self.input.installEventFilter(self)
 
         self.results = QListWidget(self)
-        self.results.setAlternatingRowColors(True)
         self.results.setUniformItemSizes(True)
 
         layout = QVBoxLayout(self)

@@ -22,7 +22,6 @@ class ChapterPanel(QWidget):
         self.list.setModel(self.model)
         # 条目高度一致时视图只按需创建可见行，几千章也不会逐个建控件。
         self.list.setUniformItemSizes(True)
-        self.list.setAlternatingRowColors(True)
         self.list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         # 长标题由视图省略显示，不出现横向滚动条。
         self.list.setHorizontalScrollBarPolicy(

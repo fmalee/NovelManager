@@ -240,7 +240,6 @@ QPlainTextEdit {
 }
 QListView, QTreeView {
     background: $panel;
-    alternate-background-color: $window;
     border: 1px solid $border;
     border-radius: ${radius}px;
     padding: ${gap_xs}px;
