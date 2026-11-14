@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from novelmanager.models.bookmark import Bookmark
+from novelmanager.services.book_identity import book_key
 from novelmanager.services.database import connect
 from novelmanager.utils.paths import database_path
 
@@ -18,19 +19,8 @@ def _connection():
         conn.close()
 
 
-def _book_key(path: Path) -> tuple[str, str]:
-    """文件名为主判断；相对路径暂以用户主目录为基准，避免同名文件互相覆盖。"""
-    path = path.resolve()
-    filename = path.name
-    try:
-        relative = path.relative_to(Path.home()).as_posix()
-    except ValueError:
-        relative = path.as_posix()
-    return filename, relative
-
-
 def _ensure_book(conn, path: Path) -> int:
-    filename, relative = _book_key(path)
+    filename, relative = book_key(path)
     conn.execute(
         """
         INSERT INTO books (filename, relative_path, title)
@@ -47,7 +37,7 @@ def _ensure_book(conn, path: Path) -> int:
 
 
 def list_bookmarks(path: Path) -> list[Bookmark]:
-    filename, relative = _book_key(path)
+    filename, relative = book_key(path)
     with _connection() as conn:
         rows = conn.execute(
             """
@@ -94,7 +84,7 @@ def replace_bookmarks(path: Path, bookmarks: list[Bookmark]) -> None:
 
 
 def remove_bookmark(path: Path, line: int) -> None:
-    filename, relative = _book_key(path)
+    filename, relative = book_key(path)
     with _connection() as conn:
         conn.execute(
             """

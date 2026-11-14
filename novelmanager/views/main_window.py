@@ -5,6 +5,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QVBoxLayout, QWidget
 
 from novelmanager.constants import APP_DISPLAY_NAME
+from novelmanager.models.book import Book
 from novelmanager.models.search_rule import SearchRule
 from novelmanager.views.editor.editor_area import EditorArea
 from novelmanager.views.editor.find_replace_bar import FindReplaceBar
@@ -45,6 +46,12 @@ class MainWindow(QMainWindow):
 
         self._build_sidebar()
         self._build_menu()
+
+    def set_book_title(self, book: Book | None) -> None:
+        if book is None:
+            self.setWindowTitle(APP_DISPLAY_NAME)
+        else:
+            self.setWindowTitle(f"{APP_DISPLAY_NAME} — {book.title}")
 
     def set_locked(self, locked: bool) -> None:
         self.lock_action.blockSignals(True)

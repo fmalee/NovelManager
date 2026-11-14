@@ -21,6 +21,7 @@ from novelmanager.models.chapter import Chapter
 from novelmanager.models.document import Document
 from novelmanager.models.session import SessionState, SessionTab
 from novelmanager.services import (
+    book_repository,
     bookmark_repository,
     chapter_parser,
     search,
@@ -137,6 +138,7 @@ class EditorController(QObject):
         self.area.currentChanged.connect(lambda _index: self._refresh_sidebar())
         self.area.currentChanged.connect(lambda _index: self._flush_bookmarks())
         self.area.currentChanged.connect(lambda _index: self._flush_progress())
+        self.area.currentChanged.connect(lambda _index: self._update_book_title())
 
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
@@ -196,6 +198,7 @@ class EditorController(QObject):
         self._track_editor(editor)
         if tab.row_id is not None:
             self._session_row_ids[editor] = tab.row_id
+        self._sync_metadata(editor, editor.toPlainText())
         document.bookmarks = [
             bookmark
             for bookmark in bookmark_repository.list_bookmarks(tab.path)
@@ -239,6 +242,8 @@ class EditorController(QObject):
             min(max(self._restore_active, 0), self.area.count() - 1)
         )
         self._refresh_sidebar()
+        # 恢复完成时当前标签可能未变化（不触发 currentChanged），这里补一次标题刷新。
+        self._update_book_title()
         message = f"已恢复 {self.area.count()} 个标签"
         if self._restore_skipped:
             message += f"，跳过 {self._restore_skipped} 个缺失文件"
@@ -730,7 +735,8 @@ class EditorController(QObject):
         if path is None:
             return False
         try:
-            text_codec.write_text(path, editor.toPlainText())
+            text = editor.toPlainText()
+            text_codec.write_text(path, text)
         except OSError as exc:
             QMessageBox.warning(self.window, "保存失败", f"无法写入文件：{exc}")
             return False
@@ -739,14 +745,29 @@ class EditorController(QObject):
         editor.document().setModified(False)
         self._last_dir = str(path.parent)
         self.area.set_tab_title(editor, path.name)
+        self._sync_metadata(editor, text)
+        if editor is self.area.current_editor():
+            self._update_book_title()
         self.window.statusBar().showMessage(f"已保存 {path.name}", 5000)
         return True
+
+    def _sync_metadata(self, editor: EditorWidget, text: str) -> None:
+        document = editor.document_state
+        if document.path is None:
+            return
+        document.book = book_repository.sync_metadata(document.path, text)
+
+    def _update_book_title(self) -> None:
+        editor = self.area.current_editor()
+        book = editor.document_state.book if editor is not None else None
+        self.window.set_book_title(book)
 
     def _on_loaded(self, path: Path, text: str, encoding: str) -> None:
         document = Document(path=path, encoding=encoding)
         editor = self.area.new_tab(document)
         editor.load_text(text)
         self._track_editor(editor)
+        self._sync_metadata(editor, text)
         document.bookmarks = [
             bookmark
             for bookmark in bookmark_repository.list_bookmarks(path)
@@ -754,9 +775,15 @@ class EditorController(QObject):
         ]
         self._refresh_sidebar()
         self._start_chapter_parse(editor)
-        self.window.statusBar().showMessage(
-            f"已打开 {path.name}（编码：{encoding.upper()}）", 5000
-        )
+        self._update_book_title()
+        message = f"已打开 {path.name}（编码：{encoding.upper()}）"
+        if document.book is not None:
+            tags = " ".join(document.book.tags) or "无标签"
+            message += (
+                f" · 《{document.book.title}》 · {document.book.author}"
+                f" · {tags} · {document.book.word_count} 字"
+            )
+        self.window.statusBar().showMessage(message, 6000)
 
     def _on_load_failed(self, message: str) -> None:
         self.window.statusBar().clearMessage()
