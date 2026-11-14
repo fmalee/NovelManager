@@ -40,6 +40,8 @@ def _reading_font() -> QFont:
 
 class EditorWidget(QPlainTextEdit):
     page_requested = Signal(int)
+    # 右键菜单里的「添加书签」，由控制器接到当前文档的书签集合。
+    add_bookmark_requested = Signal()
 
     def __init__(self, document: Document | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -82,6 +84,14 @@ class EditorWidget(QPlainTextEdit):
         self._locked = locked
         self.setReadOnly(locked)
 
+    def contextMenuEvent(self, event) -> None:
+        menu = self.createStandardContextMenu()
+        menu.addSeparator()
+        action = menu.addAction("添加书签")
+        action.setEnabled(not self.document().isEmpty())
+        action.triggered.connect(self.add_bookmark_requested.emit)
+        menu.exec(event.globalPos())
+
     def load_text(self, text: str) -> None:
         """一次性批量载入文本，避免逐段插入的重排开销。"""
         self.setUpdatesEnabled(False)
@@ -89,6 +99,8 @@ class EditorWidget(QPlainTextEdit):
             self.setPlainText(text)
             self._apply_reading_format()
             self.document().clearUndoRedoStacks()
+            # 套排版属于载入动作的一部分，不应把刚打开的文件标成未保存。
+            self.document().setModified(False)
         finally:
             self.setUpdatesEnabled(True)
         self.moveCursor(QTextCursor.MoveOperation.Start)

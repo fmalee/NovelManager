@@ -4,9 +4,11 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -22,6 +24,7 @@ from novelmanager.views.library.shelf_panel import ShelfPanel
 from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
+from novelmanager.views.widgets.section_title import make_secondary
 
 
 class MainWindow(QMainWindow):
@@ -44,16 +47,29 @@ class MainWindow(QMainWindow):
         self.editor_area = EditorArea(self)
         self.metadata_bar = MetadataBar(self)
         self.find_bar = FindReplaceBar(search_rules, self)
+        # 查找栏跟着标签栏走：收起时也不影响正文上方的层级关系。
+        self.editor_area.set_below_tabs_widget(self.find_bar)
         self.find_bar.hide()
         self.command_palette = CommandPalette(self)
 
         central = QWidget(self)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.editor_area, 1)
-        layout.addWidget(self.metadata_bar)
-        layout.addWidget(self.find_bar)
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # 侧栏收起后在窗口边缘保留一枚搜索样式的按钮，用来重新展开。
+        self.shelf_expand_button = self._make_expand_button("展开书库")
+        self.sidebar_expand_button = self._make_expand_button("展开章节与书签")
+
+        column = QVBoxLayout()
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.editor_area, 1)
+        column.addWidget(self.metadata_bar)
+
+        outer.addWidget(self.shelf_expand_button)
+        outer.addLayout(column, 1)
+        outer.addWidget(self.sidebar_expand_button)
         self.setCentralWidget(central)
 
         self.position_label = QLabel("", self)
@@ -102,9 +118,20 @@ class MainWindow(QMainWindow):
         self.shelf = QDockWidget("书库", self)
         self.shelf.setObjectName("shelf")
         self.shelf.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea)
+        # 不需要浮动与关闭，去掉系统标题栏；标签页本身已表达这是书库。
+        self.shelf.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        self.shelf.setTitleBarWidget(QWidget())
         self.shelf.setWidget(self.library_tabs)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.shelf)
         self.resizeDocks([self.shelf], [320], Qt.Orientation.Horizontal)
+
+        self.collapse_shelf_button = self._make_collapse_button("收起书库", "«")
+        self.collapse_shelf_button.clicked.connect(self.shelf.hide)
+        self.library_tabs.setCornerWidget(
+            self.collapse_shelf_button, Qt.Corner.TopRightCorner
+        )
+        self.shelf_expand_button.clicked.connect(self.shelf.show)
+        self.shelf.visibilityChanged.connect(self._sync_expand_buttons)
 
     def _build_sidebar(self) -> None:
         self.chapter_panel = ChapterPanel(self)
@@ -122,8 +149,52 @@ class MainWindow(QMainWindow):
         self.sidebar = QDockWidget("章节与书签", self)
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
+        self.sidebar.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         self.sidebar.setWidget(body)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.sidebar)
+
+        title_bar = QWidget(self.sidebar)
+        title_row = QHBoxLayout(title_bar)
+        title_row.setContentsMargins(10, 4, 4, 4)
+        title_row.setSpacing(4)
+        title_label = QLabel("章节与书签", title_bar)
+        make_secondary(title_label)
+        self.collapse_sidebar_button = self._make_collapse_button("收起侧栏", "»")
+        self.collapse_sidebar_button.clicked.connect(self.sidebar.hide)
+        title_row.addWidget(title_label)
+        title_row.addStretch(1)
+        title_row.addWidget(self.collapse_sidebar_button)
+        self.sidebar.setTitleBarWidget(title_bar)
+
+        self.sidebar_expand_button.clicked.connect(self.sidebar.show)
+        self.sidebar.visibilityChanged.connect(self._sync_expand_buttons)
+
+    def _make_expand_button(self, tooltip: str) -> QToolButton:
+        """收起侧栏后留在窗口边缘的展开按钮，样式接近搜索入口。"""
+        button = QToolButton(self)
+        button.setText("⌕")
+        button.setToolTip(tooltip)
+        button.setAutoRaise(True)
+        button.setFixedWidth(26)
+        font = button.font()
+        font.setPointSize(15)
+        button.setFont(font)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.hide()
+        return button
+
+    def _make_collapse_button(self, tooltip: str, text: str) -> QToolButton:
+        button = QToolButton(self)
+        button.setText(text)
+        button.setToolTip(tooltip)
+        button.setAutoRaise(True)
+        button.setFixedSize(20, 20)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        return button
+
+    def _sync_expand_buttons(self) -> None:
+        self.shelf_expand_button.setVisible(not self.shelf.isVisible())
+        self.sidebar_expand_button.setVisible(not self.sidebar.isVisible())
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("文件")

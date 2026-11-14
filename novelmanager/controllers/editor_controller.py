@@ -161,7 +161,6 @@ class EditorController(QObject):
 
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
-        self.bookmark_panel.add_requested.connect(self.add_bookmark)
         self.bookmark_panel.remove_requested.connect(self.remove_bookmark)
 
     def new_tab(self) -> EditorWidget:
@@ -219,6 +218,7 @@ class EditorController(QObject):
         if tab.row_id is not None:
             self._session_row_ids[editor] = tab.row_id
         self._sync_metadata(editor, editor.toPlainText())
+        self._sync_tab_title(editor)
         if self._mark_book_read(editor):
             self.library_changed.emit()
         document.bookmarks = [
@@ -386,6 +386,10 @@ class EditorController(QObject):
         return True
 
     def show_find_bar(self) -> None:
+        # Ctrl+F 在搜索栏已打开时再次按下即关闭，省去额外找关闭按钮。
+        if self.find_bar.isVisible():
+            self.close_find_bar()
+            return
         editor = self.area.current_editor()
         if editor is None:
             return
@@ -566,6 +570,7 @@ class EditorController(QObject):
                 )
             )
             editor.page_requested.connect(self._page)
+            editor.add_bookmark_requested.connect(self.add_bookmark)
             editor.cursorPositionChanged.connect(
                 lambda target=editor: self._on_cursor_moved(target)
             )
@@ -581,7 +586,22 @@ class EditorController(QObject):
         self._block_counts[editor] = editor.blockCount()
         document = editor.document_state
         self.chapter_panel.set_chapters(document.chapters)
-        self.bookmark_panel.set_bookmarks(document.bookmarks)
+        self.bookmark_panel.set_bookmarks(
+            document.bookmarks, self._bookmark_summaries(editor)
+        )
+
+    def _bookmark_summaries(self, editor: EditorWidget) -> dict[int, str]:
+        """书签以该行去掉行首缩进后的文字作为摘要，行号只用于定位。"""
+        summaries: dict[int, str] = {}
+        text_document = editor.document()
+        for bookmark in editor.document_state.bookmarks:
+            block = text_document.findBlockByNumber(bookmark.line - 1)
+            if not block.isValid():
+                continue
+            text = block.text().lstrip(" \t\u3000").strip()
+            if text:
+                summaries[bookmark.line] = text[:60]
+        return summaries
 
     def _start_chapter_parse(self, editor: EditorWidget) -> None:
         thread = _ChapterThread(editor.toPlainText(), self)
@@ -613,7 +633,9 @@ class EditorController(QObject):
         document.bookmarks.sort(key=lambda bookmark: bookmark.line)
         if document.path is not None:
             bookmark_repository.add_bookmark(document.path, line, note)
-        self.bookmark_panel.set_bookmarks(document.bookmarks)
+        self.bookmark_panel.set_bookmarks(
+            document.bookmarks, self._bookmark_summaries(editor)
+        )
 
     def remove_bookmark(self, line: int) -> None:
         editor = self.area.current_editor()
@@ -625,7 +647,9 @@ class EditorController(QObject):
         ]
         if document.path is not None:
             bookmark_repository.remove_bookmark(document.path, line)
-        self.bookmark_panel.set_bookmarks(document.bookmarks)
+        self.bookmark_panel.set_bookmarks(
+            document.bookmarks, self._bookmark_summaries(editor)
+        )
 
     def _jump_to_line(self, line: int) -> None:
         editor = self.area.current_editor()
@@ -794,11 +818,11 @@ class EditorController(QObject):
         document.encoding = WORK_ENCODING
         editor.document().setModified(False)
         self._last_dir = str(path.parent)
-        self.area.set_tab_title(editor, path.name)
         self._sync_metadata(editor, text)
         if editor is self.area.current_editor():
             self._update_book_title()
             self._refresh_metadata_bar()
+        self._sync_tab_title(editor)
         self.library_changed.emit()
         self.window.statusBar().showMessage(f"已保存 {path.name}", 5000)
         return True
@@ -813,6 +837,20 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         book = editor.document_state.book if editor is not None else None
         self.window.set_book_title(book)
+
+    def _sync_tab_title(self, editor: EditorWidget) -> None:
+        """标签优先显示书名，书名为空时回退文件名；未命名草稿保持不变。"""
+        if self.area.indexOf(editor) < 0:
+            return
+        document = editor.document_state
+        book = document.book
+        if book is not None and book.title:
+            title = book.title
+        elif document.path is not None:
+            title = document.path.name
+        else:
+            return
+        self.area.set_tab_title(editor, title)
 
     def _refresh_metadata_bar(self) -> None:
         editor = self.area.current_editor()
@@ -863,6 +901,7 @@ class EditorController(QObject):
 
         editor.replace_range(edit.start, edit.end, edit.replacement)
         document.book = book_repository.sync_metadata(document.path, editor.toPlainText())
+        self._sync_tab_title(editor)
         self._refresh_metadata_bar()
         self._update_book_title()
         self.library_changed.emit()
@@ -890,6 +929,7 @@ class EditorController(QObject):
         editor.load_text(text)
         self._track_editor(editor)
         self._sync_metadata(editor, text)
+        self._sync_tab_title(editor)
         document.bookmarks = [
             bookmark
             for bookmark in bookmark_repository.list_bookmarks(path)
