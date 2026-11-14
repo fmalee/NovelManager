@@ -72,6 +72,10 @@ def detect_encoding(data: bytes) -> str:
         if data.startswith(bom):
             return encoding
 
+    utf16_guess = _guess_utf16_without_bom(data)
+    if utf16_guess is not None:
+        return utf16_guess
+
     best = from_bytes(data).best()
     encoding = best.encoding.lower() if best is not None else None
     if encoding and _can_decode(data, encoding):
@@ -83,6 +87,28 @@ def detect_encoding(data: bytes) -> str:
         if _can_decode(data, candidate):
             return candidate
     return "utf-8"
+
+
+def _guess_utf16_without_bom(data: bytes) -> str | None:
+    """无 BOM 的 UTF-16 中文常被误判为 UTF-8；用 NUL 字节与换行数量判断字节序。"""
+    if len(data) < 4 or b"\x00" not in data:
+        return None
+
+    sample = data[:8192]
+    if len(sample) % 2:
+        sample = sample[:-1]
+
+    best_encoding: str | None = None
+    best_newlines = 0
+    for encoding in ("utf-16-le", "utf-16-be"):
+        try:
+            text = sample.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        newlines = text.count("\n")
+        if newlines > best_newlines:
+            best_encoding, best_newlines = encoding, newlines
+    return best_encoding
 
 
 def _decode_with_fallbacks(data: bytes, encoding: str) -> str:

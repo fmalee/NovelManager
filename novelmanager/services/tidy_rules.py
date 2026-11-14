@@ -5,7 +5,7 @@ from novelmanager.models.search_rule import SearchRule
 EXTRACT_CHAPTERS = SearchRule(
     key="extract_chapters",
     label="提取章节目录",
-    pattern=r"^\s*(?:第[0-9零〇一二三四五六七八九十百千万两]+[章回节卷集部篇][^\n]*|序章[^\n]*|楔子[^\n]*|尾声[^\n]*|后记[^\n]*|番外[^\n]*)$",
+    pattern=r"^[ \t\u3000]*(?:第[0-9零〇一二三四五六七八九十百千万两]+[章回节卷集部篇][^\n]*|序章[^\n]*|楔子[^\n]*|卷首[^\n]*|尾声[^\n]*|后记[^\n]*|番外[^\n]*)$",
     description="匹配章、回、节、卷等标题行，用于查看或提取目录。",
 )
 
