@@ -8,8 +8,10 @@ from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from novelmanager.constants import WORK_ENCODING
+from novelmanager.models.bookmark import Bookmark
+from novelmanager.models.chapter import Chapter
 from novelmanager.models.document import Document
-from novelmanager.services import search, text_codec, tidy
+from novelmanager.services import chapter_parser, search, text_codec, tidy
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
@@ -52,12 +54,29 @@ class _TidyThread(QThread):
         self.finished_text.emit(result)
 
 
+class _ChapterThread(QThread):
+    """在后台提取章节，避免十几 MB 的文件解析时卡住界面。"""
+
+    parsed = Signal(object)
+
+    def __init__(self, text: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._text = text
+
+    def run(self) -> None:
+        self.parsed.emit(chapter_parser.parse_chapters(self._text))
+
+
 class EditorController(QObject):
     def __init__(self, window: MainWindow, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.window = window
         self.area = window.editor_area
         self.find_bar = window.find_bar
+        self.chapter_panel = window.chapter_panel
+        self.bookmark_panel = window.bookmark_panel
+        self._block_counts: dict[EditorWidget, int] = {}
+        self._tracked_editors: set[EditorWidget] = set()
         self._last_dir = (
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
             or str(Path.home())
@@ -74,9 +93,17 @@ class EditorController(QObject):
         self.find_bar.pattern_changed.connect(lambda _text: self._apply_search_highlight())
         self.find_bar.closed.connect(self.close_find_bar)
         self.area.currentChanged.connect(lambda _index: self._apply_search_highlight())
+        self.area.currentChanged.connect(lambda _index: self._refresh_sidebar())
+
+        self.chapter_panel.chapter_activated.connect(self._jump_to_line)
+        self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
+        self.bookmark_panel.add_requested.connect(self.add_bookmark)
+        self.bookmark_panel.remove_requested.connect(self.remove_bookmark)
 
     def new_tab(self) -> EditorWidget:
-        return self.area.new_tab()
+        editor = self.area.new_tab()
+        self._track_editor(editor)
+        return editor
 
     def open_file_dialog(self) -> None:
         path_str, _ = QFileDialog.getOpenFileName(
@@ -154,6 +181,7 @@ class EditorController(QObject):
             return
 
         editor.load_text(new_text)
+        self._block_counts[editor] = editor.blockCount()
         editor.document().setModified(True)
         self._apply_search_highlight()
         self.window.statusBar().showMessage(f"已替换 {count} 处", 5000)
@@ -231,12 +259,113 @@ class EditorController(QObject):
             return
 
         editor.replace_text_undoable(new_text)
+        self._block_counts[editor] = editor.blockCount()
         self._apply_search_highlight()
         self.window.statusBar().showMessage("已整理完成，可用撤销恢复", 5000)
 
     def _on_tidy_failed(self, message: str) -> None:
         self.window.tidy_action.setEnabled(True)
         self.window.statusBar().showMessage(message, 5000)
+
+    def _track_editor(self, editor: EditorWidget) -> None:
+        if editor not in self._tracked_editors:
+            self._tracked_editors.add(editor)
+            editor.document().contentsChange.connect(
+                lambda position, removed, added, target=editor: self._on_contents_change(
+                    target, position, removed, added
+                )
+            )
+        self._block_counts[editor] = editor.blockCount()
+
+    def _refresh_sidebar(self) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            self.chapter_panel.set_chapters([])
+            self.bookmark_panel.set_bookmarks([])
+            return
+        self._block_counts[editor] = editor.blockCount()
+        document = editor.document_state
+        self.chapter_panel.set_chapters(document.chapters)
+        self.bookmark_panel.set_bookmarks(document.bookmarks)
+
+    def _start_chapter_parse(self, editor: EditorWidget) -> None:
+        thread = _ChapterThread(editor.toPlainText(), self)
+        thread.parsed.connect(
+            lambda chapters, target=editor: self._on_chapters_parsed(target, chapters)
+        )
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def _on_chapters_parsed(self, editor: EditorWidget, chapters: list[Chapter]) -> None:
+        if self.area.indexOf(editor) < 0:
+            return
+        editor.document_state.chapters = chapters
+        if editor is self.area.current_editor():
+            self.chapter_panel.set_chapters(chapters)
+            self.window.statusBar().showMessage(f"已提取 {len(chapters)} 个章节", 4000)
+
+    def add_bookmark(self) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+        cursor = editor.textCursor()
+        line = cursor.blockNumber() + 1
+        document = editor.document_state
+        if any(bookmark.line == line for bookmark in document.bookmarks):
+            self.window.statusBar().showMessage("该行已有书签", 3000)
+            return
+        note = cursor.block().text().strip()[:40]
+        document.bookmarks.append(Bookmark(line=line, note=note))
+        document.bookmarks.sort(key=lambda bookmark: bookmark.line)
+        self.bookmark_panel.set_bookmarks(document.bookmarks)
+
+    def remove_bookmark(self, line: int) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+        document = editor.document_state
+        document.bookmarks = [
+            bookmark for bookmark in document.bookmarks if bookmark.line != line
+        ]
+        self.bookmark_panel.set_bookmarks(document.bookmarks)
+
+    def _jump_to_line(self, line: int) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+        block = editor.document().findBlockByNumber(max(0, line - 1))
+        if not block.isValid():
+            return
+        editor.setTextCursor(QTextCursor(block))
+        editor.centerCursor()
+        editor.setFocus()
+
+    def _on_contents_change(self, editor: EditorWidget, position: int, removed: int, added: int) -> None:
+        """按行差量平移书签，避免大段插入或删除后书签全部失效。"""
+        previous = self._block_counts.get(editor)
+        current = editor.blockCount()
+        self._block_counts[editor] = current
+        document = editor.document_state
+        if previous is None or not document.bookmarks:
+            return
+
+        delta = current - previous
+        if delta == 0:
+            return
+
+        changed_line = editor.document().findBlock(position).blockNumber() + 1
+        removed_lines = max(0, -delta)
+        adjusted: list[Bookmark] = []
+        for bookmark in document.bookmarks:
+            if bookmark.line < changed_line:
+                adjusted.append(bookmark)
+            elif delta > 0:
+                adjusted.append(Bookmark(bookmark.line + delta, bookmark.note))
+            elif bookmark.line > changed_line + removed_lines:
+                adjusted.append(Bookmark(bookmark.line + delta, bookmark.note))
+        document.bookmarks = adjusted
+        if editor is self.area.current_editor():
+            self.bookmark_panel.set_bookmarks(document.bookmarks)
 
     def _ask_save_path(self, document: Document) -> bool:
         suggested = str(Path(self._last_dir) / "未命名.txt")
@@ -275,6 +404,9 @@ class EditorController(QObject):
     def _on_loaded(self, path: Path, text: str, encoding: str) -> None:
         editor = self.area.new_tab(Document(path=path, encoding=encoding))
         editor.load_text(text)
+        self._track_editor(editor)
+        self._refresh_sidebar()
+        self._start_chapter_parse(editor)
         self.window.statusBar().showMessage(
             f"已打开 {path.name}（编码：{encoding.upper()}）", 5000
         )

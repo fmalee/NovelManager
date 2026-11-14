@@ -1,13 +1,18 @@
-"""编辑文档状态：来源路径与检测到的编码。"""
+"""编辑文档状态：来源路径、编码、章节与书签。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from novelmanager.models.bookmark import Bookmark
+from novelmanager.models.chapter import Chapter
 
 
 @dataclass
 class Document:
     path: Path | None = None
     encoding: str | None = None
+    chapters: list[Chapter] = field(default_factory=list)
+    bookmarks: list[Bookmark] = field(default_factory=list)
 
     @property
     def title(self) -> str:

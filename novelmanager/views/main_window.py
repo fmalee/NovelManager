@@ -1,13 +1,15 @@
 """主窗口：承载编辑器区域、查找替换面板与菜单。"""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QVBoxLayout, QWidget
 
 from novelmanager.constants import APP_DISPLAY_NAME
 from novelmanager.models.search_rule import SearchRule
 from novelmanager.views.editor.editor_area import EditorArea
 from novelmanager.views.editor.find_replace_bar import FindReplaceBar
+from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
+from novelmanager.views.sidebar.chapter_panel import ChapterPanel
 
 
 class MainWindow(QMainWindow):
@@ -33,7 +35,25 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.find_bar)
         self.setCentralWidget(central)
 
+        self._build_sidebar()
         self._build_menu()
+
+    def _build_sidebar(self) -> None:
+        self.chapter_panel = ChapterPanel(self)
+        self.bookmark_panel = BookmarkPanel(self)
+
+        body = QWidget(self)
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.chapter_panel, 2)
+        layout.addWidget(self.bookmark_panel, 1)
+
+        self.sidebar = QDockWidget("章节与书签", self)
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
+        self.sidebar.setWidget(body)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.sidebar)
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("文件")
@@ -58,3 +78,13 @@ class MainWindow(QMainWindow):
         self.tidy_action = QAction("一键整理", self)
         self.tidy_action.triggered.connect(lambda: self.tidy_requested.emit())
         edit_menu.addAction(self.tidy_action)
+
+        view_menu = self.menuBar().addMenu("视图")
+
+        self.sidebar_action = QAction("显示侧栏", self)
+        self.sidebar_action.setCheckable(True)
+        self.sidebar_action.setChecked(True)
+        self.sidebar_action.setShortcut(QKeySequence("Ctrl+B"))
+        self.sidebar_action.triggered.connect(lambda checked: self.sidebar.setVisible(checked))
+        self.sidebar.visibilityChanged.connect(self.sidebar_action.setChecked)
+        view_menu.addAction(self.sidebar_action)
