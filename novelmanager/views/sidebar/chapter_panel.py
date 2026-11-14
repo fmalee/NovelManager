@@ -12,20 +12,21 @@ class ChapterPanel(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
 
-        title = QLabel("章节", self)
+        self.title = QLabel("章节", self)
         self.list = QListWidget(self)
         self.list.setAlternatingRowColors(True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
-        layout.addWidget(title)
+        layout.addWidget(self.title)
         layout.addWidget(self.list, 1)
 
         self.list.itemClicked.connect(self._emit_activation)
         self.list.itemActivated.connect(self._emit_activation)
 
     def set_chapters(self, chapters: list[Chapter]) -> None:
+        self.title.setText(f"章节（{len(chapters)}）" if chapters else "章节")
         self.list.clear()
         for chapter in chapters:
             item = QListWidgetItem(chapter.title)

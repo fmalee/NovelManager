@@ -3,7 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 # 表结构按需求演进时只追加迁移语句，不修改既有建表语句。
 _SCHEMA = (
@@ -35,6 +35,26 @@ _SCHEMA = (
     """,
     """
     CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks (book_id)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS session_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        active_index INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS session_tabs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        position INTEGER NOT NULL,
+        path TEXT,
+        title TEXT NOT NULL DEFAULT '',
+        progress_line INTEGER NOT NULL DEFAULT 1,
+        modified INTEGER NOT NULL DEFAULT 0,
+        draft BLOB
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_session_tabs_position ON session_tabs (position)
     """,
 )
 

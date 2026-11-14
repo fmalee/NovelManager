@@ -9,7 +9,8 @@ class MainController:
     def __init__(self) -> None:
         self.window = MainWindow(SEARCH_RULES)
         self.editor_controller = EditorController(self.window)
-        self.editor_controller.new_tab()
+        if not self.editor_controller.restore_session():
+            self.editor_controller.new_tab()
 
     def show(self) -> None:
         self.window.show()

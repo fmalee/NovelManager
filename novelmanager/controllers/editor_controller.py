@@ -19,7 +19,15 @@ from novelmanager.constants import WORK_ENCODING
 from novelmanager.models.bookmark import Bookmark
 from novelmanager.models.chapter import Chapter
 from novelmanager.models.document import Document
-from novelmanager.services import bookmark_repository, chapter_parser, search, text_codec, tidy
+from novelmanager.models.session import SessionState, SessionTab
+from novelmanager.services import (
+    bookmark_repository,
+    chapter_parser,
+    search,
+    session_store,
+    text_codec,
+    tidy,
+)
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
@@ -86,14 +94,24 @@ class EditorController(QObject):
         self._block_counts: dict[EditorWidget, int] = {}
         self._tracked_editors: set[EditorWidget] = set()
         self._dirty_bookmark_editors: set[EditorWidget] = set()
+        self._session_row_ids: dict[EditorWidget, int] = {}
+        self._progress_dirty: set[EditorWidget] = set()
+        self._restore_queue: list[SessionTab] = []
+        self._restore_active = 0
+        self._restore_skipped = 0
         self._locked = False
         self._bookmark_timer = QTimer(self)
         self._bookmark_timer.setSingleShot(True)
         self._bookmark_timer.setInterval(800)
         self._bookmark_timer.timeout.connect(self._flush_bookmarks)
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setSingleShot(True)
+        self._progress_timer.setInterval(800)
+        self._progress_timer.timeout.connect(self._flush_progress)
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._flush_bookmarks)
+            app.aboutToQuit.connect(self.persist_session)
         self._last_dir = (
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
             or str(Path.home())
@@ -113,6 +131,7 @@ class EditorController(QObject):
         self.area.currentChanged.connect(lambda _index: self._apply_search_highlight())
         self.area.currentChanged.connect(lambda _index: self._refresh_sidebar())
         self.area.currentChanged.connect(lambda _index: self._flush_bookmarks())
+        self.area.currentChanged.connect(lambda _index: self._flush_progress())
 
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
@@ -123,6 +142,152 @@ class EditorController(QObject):
         editor = self.area.new_tab()
         self._track_editor(editor)
         return editor
+
+    def restore_session(self) -> int:
+        """按上次顺序异步恢复标签；返回待恢复数量，0 表示没有可恢复会话。"""
+        state = session_store.load_session()
+        if not state.tabs:
+            return 0
+        self._restore_queue = list(state.tabs)
+        self._restore_active = state.active_index
+        self._restore_skipped = 0
+        self._restore_next()
+        return len(state.tabs)
+
+    def _restore_next(self) -> None:
+        while self._restore_queue:
+            tab = self._restore_queue.pop(0)
+            if tab.path is not None and tab.path.exists():
+                thread = _LoadThread(tab.path, self)
+                thread.loaded.connect(
+                    lambda text, encoding, item=tab: self._on_restore_loaded(
+                        item, text, encoding
+                    )
+                )
+                thread.failed.connect(
+                    lambda message, item=tab: self._on_restore_failed(item, message)
+                )
+                thread.finished.connect(thread.deleteLater)
+                thread.start()
+                return
+            self._restore_local(tab)
+        self._finish_restore()
+
+    def _on_restore_failed(self, tab: SessionTab, message: str) -> None:
+        self.window.statusBar().showMessage(message, 4000)
+        if tab.draft is not None:
+            self._restore_local(tab)
+        else:
+            self._restore_skipped += 1
+        self._restore_next()
+
+    def _on_restore_loaded(self, tab: SessionTab, text: str, encoding: str) -> None:
+        document = Document(path=tab.path, encoding=encoding)
+        editor = self.area.new_tab(document)
+        editor.load_text(tab.draft if tab.draft is not None else text)
+        if tab.title:
+            self.area.set_tab_title(editor, tab.title)
+        editor.document().setModified(tab.modified)
+        self._track_editor(editor)
+        if tab.row_id is not None:
+            self._session_row_ids[editor] = tab.row_id
+        document.bookmarks = [
+            bookmark
+            for bookmark in bookmark_repository.list_bookmarks(tab.path)
+            if bookmark.line <= editor.blockCount()
+        ]
+        self._restore_cursor(editor, tab.progress_line)
+        self._start_chapter_parse(editor)
+        self._restore_next()
+
+    def _restore_local(self, tab: SessionTab) -> None:
+        """恢复未命名草稿，或把文件已缺失但仍有草稿的标签降级为未命名标签。"""
+        if tab.path is not None and tab.draft is None:
+            self._restore_skipped += 1
+            return
+
+        editor = self.area.new_tab(Document())
+        editor.load_text(tab.draft or "")
+        title = tab.title or (tab.path.name if tab.path is not None else "")
+        if tab.path is not None:
+            title = f"{title}（文件缺失）"
+        if title:
+            self.area.set_tab_title(editor, title)
+        editor.document().setModified(tab.modified or tab.path is not None)
+        self._track_editor(editor)
+        if tab.row_id is not None:
+            self._session_row_ids[editor] = tab.row_id
+        self._restore_cursor(editor, tab.progress_line)
+        self._start_chapter_parse(editor)
+
+    def _restore_cursor(self, editor: EditorWidget, progress_line: int) -> None:
+        line = min(max(1, progress_line), editor.blockCount())
+        block = editor.document().findBlockByNumber(line - 1)
+        editor.setTextCursor(QTextCursor(block))
+        editor.centerCursor()
+        editor.document_state.progress_line = line
+
+    def _finish_restore(self) -> None:
+        if self.area.count() == 0:
+            self.new_tab()
+        self.area.setCurrentIndex(
+            min(max(self._restore_active, 0), self.area.count() - 1)
+        )
+        self._refresh_sidebar()
+        message = f"已恢复 {self.area.count()} 个标签"
+        if self._restore_skipped:
+            message += f"，跳过 {self._restore_skipped} 个缺失文件"
+        self.window.statusBar().showMessage(message, 6000)
+
+    def persist_session(self) -> None:
+        """收集当前标签状态写入数据库，退出时与测试中手动调用均走这里。"""
+        self._flush_progress()
+        self._flush_bookmarks()
+        if self.area.count() == 0:
+            return
+
+        tabs: list[SessionTab] = []
+        for index in range(self.area.count()):
+            editor = self.area.widget(index)
+            if not isinstance(editor, EditorWidget):
+                continue
+            document = editor.document_state
+            modified = editor.document().isModified()
+            draft = editor.toPlainText() if (document.path is None or modified) else None
+            line = document.progress_line or (editor.textCursor().blockNumber() + 1)
+            line = min(max(1, line), editor.blockCount())
+            tabs.append(
+                SessionTab(
+                    path=document.path,
+                    title=self.area.tab_title(editor),
+                    progress_line=line,
+                    modified=modified,
+                    draft=draft,
+                )
+            )
+        session_store.save_session(
+            SessionState(tabs=tabs, active_index=self.area.currentIndex())
+        )
+
+    def _flush_progress(self) -> None:
+        self._progress_timer.stop()
+        pending = list(self._progress_dirty)
+        self._progress_dirty.clear()
+        for editor in pending:
+            row_id = self._session_row_ids.get(editor)
+            if row_id is None:
+                continue
+            session_store.update_progress(row_id, editor.document_state.progress_line)
+
+    def _on_cursor_moved(self, editor: EditorWidget) -> None:
+        line = editor.textCursor().blockNumber() + 1
+        document = editor.document_state
+        if document.progress_line == line:
+            return
+        document.progress_line = line
+        if editor in self._session_row_ids:
+            self._progress_dirty.add(editor)
+            self._progress_timer.start()
 
     def open_file_dialog(self) -> None:
         path_str, _ = QFileDialog.getOpenFileName(
@@ -341,6 +506,9 @@ class EditorController(QObject):
                 )
             )
             editor.page_requested.connect(self._page)
+            editor.cursorPositionChanged.connect(
+                lambda target=editor: self._on_cursor_moved(target)
+            )
         editor.set_locked(self._locked)
         self._block_counts[editor] = editor.blockCount()
 
@@ -369,7 +537,6 @@ class EditorController(QObject):
         editor.document_state.chapters = chapters
         if editor is self.area.current_editor():
             self.chapter_panel.set_chapters(chapters)
-            self.window.statusBar().showMessage(f"已提取 {len(chapters)} 个章节", 4000)
 
     def add_bookmark(self) -> None:
         editor = self.area.current_editor()
