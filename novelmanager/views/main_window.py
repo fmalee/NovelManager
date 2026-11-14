@@ -1,9 +1,10 @@
 """主窗口：承载编辑器区域、查找替换面板与菜单。"""
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -25,7 +26,7 @@ from novelmanager.views.library.tag_panel import TagPanel
 from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
-from novelmanager.views.theme import METRICS, appearance_labels
+from novelmanager.views.theme import METRICS, appearance_labels, colors_for_palette
 from novelmanager.views.widgets.section_title import make_secondary
 
 
@@ -83,6 +84,20 @@ class MainWindow(QMainWindow):
         self.lock_label.setVisible(False)
         self.statusBar().addPermanentWidget(self.lock_label)
 
+        # 状态栏里的锁定开关：不做成醒目按钮，只用一层描边和轻微阴影表示可点。
+        self.lock_button = QToolButton(self)
+        self.lock_button.setObjectName("statusLock")
+        self.lock_button.setText("锁定阅读")
+        self.lock_button.setToolTip("锁定后只能翻页，与「视图 → 锁定阅读」同一开关")
+        self.lock_button.setCheckable(True)
+        self.lock_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._lock_shadow = QGraphicsDropShadowEffect(self.lock_button)
+        self._lock_shadow.setBlurRadius(8)
+        self._lock_shadow.setOffset(0, 1)
+        self.lock_button.setGraphicsEffect(self._lock_shadow)
+        self._sync_lock_shadow()
+        self.statusBar().addPermanentWidget(self.lock_button)
+
         self._build_shelf()
         self._build_sidebar()
         self._build_menu()
@@ -97,6 +112,7 @@ class MainWindow(QMainWindow):
         self.lock_action.blockSignals(True)
         self.lock_action.setChecked(locked)
         self.lock_action.blockSignals(False)
+        self.lock_button.setChecked(locked)
         self.lock_label.setVisible(locked)
         self.tidy_action.setEnabled(not locked)
         self.statusBar().showMessage(
@@ -216,6 +232,15 @@ class MainWindow(QMainWindow):
         self.shelf_expand_button.setVisible(not self.shelf.isVisible())
         self.sidebar_expand_button.setVisible(not self.sidebar.isVisible())
 
+    def _sync_lock_shadow(self) -> None:
+        self._lock_shadow.setColor(QColor(colors_for_palette(self.palette()).shadow))
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # 切换外观会换整套调色板，阴影也要跟着换成对应深浅的透明度。
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "_lock_shadow"):
+            self._sync_lock_shadow()
+
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("文件")
 
@@ -327,3 +352,7 @@ class MainWindow(QMainWindow):
         self.lock_action.setShortcut(QKeySequence("Ctrl+L"))
         self.lock_action.toggled.connect(self.lock_toggled.emit)
         view_menu.addAction(self.lock_action)
+        # 状态栏按钮与菜单项是同一个开关，点击后统一走菜单项的 toggled。
+        self.lock_button.clicked.connect(
+            lambda checked: self.lock_action.setChecked(checked)
+        )

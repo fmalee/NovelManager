@@ -36,6 +36,7 @@ class Colors:
     selected_text: str
     scroll: str
     scroll_hover: str
+    shadow: str
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ LIGHT_COLORS = Colors(
     selected_text="#4B3B2C",
     scroll="#D5CBBC",
     scroll_hover="#C1B5A3",
+    shadow="#1F000000",
 )
 
 DARK_COLORS = Colors(
@@ -103,6 +105,7 @@ DARK_COLORS = Colors(
     selected_text="#EAF1F7",
     scroll="#3B4650",
     scroll_hover="#4C5965",
+    shadow="#66000000",
 )
 
 # 正文排版参数：阅读区字体、字号、行距与页边距也归主题管理。
@@ -311,6 +314,20 @@ QToolButton:hover { background: $hover; }
 QToolButton:pressed { background: $selected; }
 QToolButton:checked { background: $selected; }
 QToolButton:disabled { color: $disabled; }
+QToolButton#statusLock {
+    background: $panel;
+    border: 1px solid $border;
+    border-radius: $radius_small;
+    padding: 2px 10px;
+    color: $secondary;
+    font-size: ${font_section}px;
+}
+QToolButton#statusLock:hover { background: $hover; color: $text; }
+QToolButton#statusLock:checked {
+    background: $selected;
+    border-color: $accent;
+    color: $selected_text;
+}
 QCheckBox { spacing: $gap_s; }
 QCheckBox::indicator {
     width: 16px;
