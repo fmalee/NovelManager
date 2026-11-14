@@ -56,6 +56,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.find_bar)
         self.setCentralWidget(central)
 
+        self.position_label = QLabel("", self)
+        self.statusBar().addPermanentWidget(self.position_label)
         self.lock_label = QLabel("已锁定 · 空格翻页", self)
         self.lock_label.setVisible(False)
         self.statusBar().addPermanentWidget(self.lock_label)
@@ -80,6 +82,10 @@ class MainWindow(QMainWindow):
             "已锁定，空格向下翻页，Shift+空格向上翻页" if locked else "已解锁，可继续编辑",
             4000,
         )
+
+    def set_reading_position(self, line: int, total: int) -> None:
+        """状态栏右侧常驻阅读进度；没有文档时清空，避免残留上一本的数字。"""
+        self.position_label.setText(f"行 {line} / {total}" if total > 0 else "")
 
     def _build_shelf(self) -> None:
         # 书架、历史、追更共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
@@ -108,8 +114,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.chapter_panel, 2)
+        layout.addWidget(self.chapter_panel, 3)
         layout.addWidget(self.bookmark_panel, 1)
+        # 书签通常不多，但也不能被章节挤成一条。
+        self.bookmark_panel.setMinimumHeight(140)
 
         self.sidebar = QDockWidget("章节与书签", self)
         self.sidebar.setObjectName("sidebar")
@@ -139,6 +147,7 @@ class MainWindow(QMainWindow):
         )
         file_menu.addAction(self.shelf_open_action)
 
+        file_menu.addSeparator()
         self.save_action = QAction("保存", self)
         self.save_action.setShortcut(QKeySequence.StandardKey.Save)
         self.save_action.triggered.connect(lambda: self.save_requested.emit())
@@ -173,12 +182,6 @@ class MainWindow(QMainWindow):
         self.tidy_action.triggered.connect(lambda: self.tidy_requested.emit())
         edit_menu.addAction(self.tidy_action)
 
-        self.lock_action = QAction("锁定阅读", self)
-        self.lock_action.setCheckable(True)
-        self.lock_action.setShortcut(QKeySequence("Ctrl+L"))
-        self.lock_action.toggled.connect(self.lock_toggled.emit)
-        edit_menu.addAction(self.lock_action)
-
         view_menu = self.menuBar().addMenu("视图")
 
         self.shelf_action = QAction("显示书库", self)
@@ -196,3 +199,10 @@ class MainWindow(QMainWindow):
         self.sidebar_action.triggered.connect(lambda checked: self.sidebar.setVisible(checked))
         self.sidebar.visibilityChanged.connect(self.sidebar_action.setChecked)
         view_menu.addAction(self.sidebar_action)
+
+        view_menu.addSeparator()
+        self.lock_action = QAction("锁定阅读", self)
+        self.lock_action.setCheckable(True)
+        self.lock_action.setShortcut(QKeySequence("Ctrl+L"))
+        self.lock_action.toggled.connect(self.lock_toggled.emit)
+        view_menu.addAction(self.lock_action)

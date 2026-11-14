@@ -84,6 +84,7 @@ NovelManager/
 │   │   ├── dialogs/
 │   │   │   └── close_confirm.py    # 关闭未保存标签的确认对话框
 │   │   └── widgets/                # 其它可复用控件
+│   │       ├── section_title.py    # 面板小标题与次要文字样式
 │   │       └── star_rating.py      # 元数据栏的五星评分控件
 │   └── utils/
 │       ├── paths.py             # 资源与数据目录解析，避免硬编码路径
@@ -108,6 +109,13 @@ NovelManager/
 - 数据库文件为 `novelmanager.db`，位于 `QStandardPaths.AppDataLocation` 下（macOS 为 `~/Library/Application Support/NovelManager/`），不入库。
 - 应用设置由 `settings_store.py` 通过 `QSettings` 持久化；会话与阅读进度存于数据库的会话表。
 - 静态资源位于仓库内 `assets/`，统一经 `utils/paths.py` 按包相对路径解析。
+
+### 界面与排版约定
+
+- 正文排版以长时间阅读为准：字号 15pt、行距 150%、页边距 20px，集中定义在 `editor_widget.py` 顶部常量，改动只改一处。
+- 面板小标题与提示文字统一走 `views/widgets/section_title.py` 的 `SectionTitle`／`make_secondary`，避免各处字号与颜色不一致。
+- 状态栏是状态提示的唯一出口：打开文件只报文件名、编码与字数，阅读进度以常驻的「行 x / y」显示，不逐次弹消息。
+- 界面配色尽量取 `palette()` 角色而非硬编码颜色，保证深浅主题下都可读。
 
 ## 文本与编码规范
 

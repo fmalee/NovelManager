@@ -333,6 +333,8 @@ class EditorController(QObject):
 
     def _on_cursor_moved(self, editor: EditorWidget) -> None:
         line = editor.textCursor().blockNumber() + 1
+        if editor is self.area.current_editor():
+            self.window.set_reading_position(line, editor.blockCount())
         document = editor.document_state
         if document.progress_line == line:
             return
@@ -816,6 +818,16 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         book = editor.document_state.book if editor is not None else None
         self.metadata_bar.set_book(book)
+        self._refresh_status_position()
+
+    def _refresh_status_position(self) -> None:
+        """状态栏阅读进度；空文档或没有标签时清空，避免残留上一本的行号。"""
+        editor = self.area.current_editor()
+        if editor is None or editor.document().isEmpty():
+            self.window.set_reading_position(0, 0)
+            return
+        line = editor.textCursor().blockNumber() + 1
+        self.window.set_reading_position(line, editor.blockCount())
 
     def _commit_metadata_field(self, field: str, value: str) -> None:
         """元数据栏提交：改正文（可撤销）后重新解析，并同步数据库。"""
@@ -889,13 +901,12 @@ class EditorController(QObject):
         self._refresh_metadata_bar()
         if self._mark_book_read(editor):
             self.library_changed.emit()
-        message = f"已打开 {path.name}（编码：{encoding.upper()}）"
+        message = f"已打开 {path.name}"
         if document.book is not None:
-            tags = " ".join(document.book.tags) or "无标签"
-            message += (
-                f" · 《{document.book.title}》 · {document.book.author}"
-                f" · {tags} · {document.book.word_count} 字"
-            )
+            encoding_label = encoding.upper().replace("_", "-")
+            message += f" · {encoding_label}"
+            if document.book.word_count:
+                message += f" · {document.book.word_count} 字"
         self.window.statusBar().showMessage(message, 6000)
 
     def _on_load_failed(self, message: str) -> None:

@@ -22,6 +22,7 @@ from novelmanager.views.library.star_rating import (
     StarRatingDelegate,
     RATING_ROLE,
 )
+from novelmanager.views.widgets.section_title import SectionTitle, make_secondary
 
 _BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
 _PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -40,6 +41,7 @@ class _ShelfTree(QTreeWidget):
         self.setAlternatingRowColors(True)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(True)
+        self.setStyleSheet("QTreeView::item { padding: 2px 2px; }")
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setColumnWidth(_RATING_COLUMN, STAR_WIDTH * 5 + 8)
@@ -74,13 +76,13 @@ class ShelfPanel(QWidget):
         super().__init__(parent)
         self._items_by_book_id: dict[int, QTreeWidgetItem] = {}
 
-        self.title_label = QLabel("书架", self)
+        self.title_label = SectionTitle("书架", self)
         self.open_button = QPushButton("打开目录…", self)
         self.refresh_button = QPushButton("刷新", self)
         self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(4)
+        buttons.setSpacing(6)
         buttons.addWidget(self.title_label)
         buttons.addStretch(1)
         buttons.addWidget(self.open_button)
@@ -88,6 +90,7 @@ class ShelfPanel(QWidget):
 
         self.root_label = QLabel("尚未选择目录", self)
         self.root_label.setToolTip("")
+        make_secondary(self.root_label)
 
         self.tree = _ShelfTree(self)
         self.rating_delegate = StarRatingDelegate(self)
@@ -95,10 +98,11 @@ class ShelfPanel(QWidget):
 
         self.status_label = QLabel("", self)
         self.status_label.setWordWrap(True)
+        make_secondary(self.status_label)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(6)
         layout.addLayout(buttons)
         layout.addWidget(self.root_label)
         layout.addWidget(self.tree, 1)

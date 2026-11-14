@@ -44,9 +44,20 @@ class CommandPalette(QDialog):
         layout.addWidget(self.input)
         layout.addWidget(self.results, 1)
 
+        # 边框与分隔线使用调色板颜色，深浅主题下都不会出现突兀的死灰。
         self.setStyleSheet(
-            "CommandPalette { background: palette(window); border: 1px solid #888; }"
-            "QLineEdit { font-size: 15px; padding: 6px; }"
+            "CommandPalette {"
+            " background: palette(window);"
+            " border: 1px solid palette(mid);"
+            " }"
+            "QLineEdit {"
+            " font-size: 15px;"
+            " padding: 6px;"
+            " background: palette(base);"
+            " border: 1px solid palette(mid);"
+            " border-radius: 4px;"
+            " }"
+            "QListWidget { border: none; }"
             "QListWidget::item { padding: 4px; }"
         )
 

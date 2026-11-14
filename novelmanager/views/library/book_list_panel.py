@@ -21,6 +21,7 @@ from novelmanager.views.library.star_rating import (
     STAR_WIDTH,
     StarRatingDelegate,
 )
+from novelmanager.views.widgets.section_title import SectionTitle, make_secondary
 
 _BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
 _PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -47,6 +48,7 @@ class _BookListTree(QTreeWidget):
         self.setAlternatingRowColors(True)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(False)
+        self.setStyleSheet("QTreeView::item { padding: 2px 2px; }")
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setColumnWidth(_RATING_COLUMN, STAR_WIDTH * 5 + 8)
@@ -82,12 +84,12 @@ class BookListPanel(QWidget):
         self._items_by_book_id: dict[int, QTreeWidgetItem] = {}
         self._empty_text = empty_text
 
-        self.title_label = QLabel(title, self)
+        self.title_label = SectionTitle(title, self)
         self.refresh_button = QPushButton("刷新", self)
         self.refresh_button.setToolTip("从数据库重新读取，不重新扫描目录")
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(4)
+        buttons.setSpacing(6)
         buttons.addWidget(self.title_label)
         buttons.addStretch(1)
         buttons.addWidget(self.refresh_button)
@@ -98,10 +100,11 @@ class BookListPanel(QWidget):
 
         self.status_label = QLabel("", self)
         self.status_label.setWordWrap(True)
+        make_secondary(self.status_label)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(6)
         layout.addLayout(buttons)
         layout.addWidget(self.tree, 1)
         layout.addWidget(self.status_label)

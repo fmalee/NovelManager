@@ -1,7 +1,7 @@
 """编辑器控件：QPlainTextEdit 子类，承载阅读与编辑的基础行为。"""
 
 from PySide6.QtCore import QPoint, QRegularExpression, Qt, Signal
-from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QFont, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
 from novelmanager.constants import DEFAULT_INDENT
@@ -13,6 +13,30 @@ _INDENT_CHARS = " \t\u3000"
 # 单次最多高亮的可见区域匹配数，避免极端正则拖慢重绘。
 _MAX_HIGHLIGHTS = 1000
 
+# 长时间阅读的排版基线：字号、行距与页边距集中定义，改装只改这里。
+_READING_POINT_SIZE = 15.0
+_READING_LINE_HEIGHT = 150
+_READING_MARGIN = 20
+# PySide6 的 setLineHeight 第二参数只接受 int，不能直接传枚举对象。
+_PROPORTIONAL_HEIGHT = QTextBlockFormat.LineHeightTypes.ProportionalHeight.value
+
+
+def _reading_font() -> QFont:
+    """优先中文正文字体，缺失时由 Qt 按顺序回退到系统默认。"""
+    font = QFont()
+    font.setFamilies(
+        [
+            "PingFang SC",
+            "Hiragino Sans GB",
+            "Source Han Sans SC",
+            "Noto Sans CJK SC",
+            "Microsoft YaHei",
+        ]
+    )
+    font.setStyleHint(QFont.StyleHint.SansSerif)
+    font.setPointSizeF(_READING_POINT_SIZE)
+    return font
+
 
 class EditorWidget(QPlainTextEdit):
     page_requested = Signal(int)
@@ -22,6 +46,18 @@ class EditorWidget(QPlainTextEdit):
         self.document_state = document if document is not None else Document()
         self._search_regex: QRegularExpression | None = None
         self._locked = False
+        self._block_format = QTextBlockFormat()
+        self._block_format.setLineHeight(
+            _READING_LINE_HEIGHT, _PROPORTIONAL_HEIGHT
+        )
+
+        self.setFont(_reading_font())
+        self.document().setDefaultFont(self.font())
+        self.document().setDocumentMargin(_READING_MARGIN)
+        self.setCursorWidth(2)
+        # 空文档也要先套排版，首个段落才能与载入后的文本一致。
+        self._apply_reading_format()
+        self.document().clearUndoRedoStacks()
 
         self.verticalScrollBar().valueChanged.connect(self._refresh_search_highlights)
         self.textChanged.connect(self._refresh_search_highlights)
@@ -51,6 +87,7 @@ class EditorWidget(QPlainTextEdit):
         self.setUpdatesEnabled(False)
         try:
             self.setPlainText(text)
+            self._apply_reading_format()
             self.document().clearUndoRedoStacks()
         finally:
             self.setUpdatesEnabled(True)
@@ -62,9 +99,18 @@ class EditorWidget(QPlainTextEdit):
         cursor.beginEditBlock()
         cursor.select(QTextCursor.SelectionType.Document)
         cursor.insertText(text)
+        # 与文本替换合并成同一次编辑，撤销时排版与内容一起回退。
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.mergeBlockFormat(self._block_format)
         cursor.endEditBlock()
         self.document().setModified(True)
         self.moveCursor(QTextCursor.MoveOperation.Start)
+
+    def _apply_reading_format(self) -> None:
+        """给全文套统一行距；不改动文字内容与段落结构。"""
+        cursor = QTextCursor(self.document())
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.mergeBlockFormat(self._block_format)
 
     def replace_range(self, start: int, end: int, replacement: str) -> None:
         """替换字符区间并按位移还原光标，保持撤销栈可用。"""
@@ -123,7 +169,10 @@ class EditorWidget(QPlainTextEdit):
 
         visible_text = self._range_text(start, end)
         fmt = QTextCharFormat()
-        fmt.setBackground(QColor(255, 200, 60, 110))
+        # 跟随主题高亮色，深色模式下也不会出现刺眼的固定黄色。
+        highlight = self.palette().highlight().color()
+        highlight.setAlpha(90)
+        fmt.setBackground(highlight)
 
         selections: list[QTextEdit.ExtraSelection] = []
         match = regex.globalMatch(visible_text)
@@ -166,6 +215,8 @@ class EditorWidget(QPlainTextEdit):
 
         cursor.beginEditBlock()
         cursor.insertText("\n" + indent)
+        # 新段落显式沿用阅读行距，避免只在载入时生效。
+        cursor.mergeBlockFormat(self._block_format)
         cursor.endEditBlock()
         self.setTextCursor(cursor)
         self.ensureCursorVisible()
