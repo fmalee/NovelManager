@@ -11,7 +11,7 @@ from novelmanager.constants import WORK_ENCODING
 from novelmanager.models.bookmark import Bookmark
 from novelmanager.models.chapter import Chapter
 from novelmanager.models.document import Document
-from novelmanager.services import chapter_parser, search, text_codec, tidy
+from novelmanager.services import bookmark_repository, chapter_parser, search, text_codec, tidy
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
@@ -131,9 +131,14 @@ class EditorController(QObject):
         if editor is None:
             return
         document = editor.document_state
-        if document.path is None and not self._ask_save_path(document):
+        had_path = document.path is not None
+        if not had_path and not self._ask_save_path(document):
             return
-        self._write(editor)
+        if not self._write(editor):
+            return
+        if not had_path and document.path is not None:
+            # 新文档保存后才有稳定身份，此时把会话内书签纳入数据库。
+            bookmark_repository.add_bookmarks(document.path, document.bookmarks)
 
     def show_find_bar(self) -> None:
         editor = self.area.current_editor()
@@ -317,6 +322,8 @@ class EditorController(QObject):
         note = cursor.block().text().strip()[:40]
         document.bookmarks.append(Bookmark(line=line, note=note))
         document.bookmarks.sort(key=lambda bookmark: bookmark.line)
+        if document.path is not None:
+            bookmark_repository.add_bookmark(document.path, line, note)
         self.bookmark_panel.set_bookmarks(document.bookmarks)
 
     def remove_bookmark(self, line: int) -> None:
@@ -327,6 +334,8 @@ class EditorController(QObject):
         document.bookmarks = [
             bookmark for bookmark in document.bookmarks if bookmark.line != line
         ]
+        if document.path is not None:
+            bookmark_repository.remove_bookmark(document.path, line)
         self.bookmark_panel.set_bookmarks(document.bookmarks)
 
     def _jump_to_line(self, line: int) -> None:
@@ -384,27 +393,34 @@ class EditorController(QObject):
         document.path = path
         return True
 
-    def _write(self, editor: EditorWidget) -> None:
+    def _write(self, editor: EditorWidget) -> bool:
         document = editor.document_state
         path = document.path
         if path is None:
-            return
+            return False
         try:
             text_codec.write_text(path, editor.toPlainText())
         except OSError as exc:
             QMessageBox.warning(self.window, "保存失败", f"无法写入文件：{exc}")
-            return
+            return False
 
         document.encoding = WORK_ENCODING
         editor.document().setModified(False)
         self._last_dir = str(path.parent)
         self.area.set_tab_title(editor, path.name)
         self.window.statusBar().showMessage(f"已保存 {path.name}", 5000)
+        return True
 
     def _on_loaded(self, path: Path, text: str, encoding: str) -> None:
-        editor = self.area.new_tab(Document(path=path, encoding=encoding))
+        document = Document(path=path, encoding=encoding)
+        editor = self.area.new_tab(document)
         editor.load_text(text)
         self._track_editor(editor)
+        document.bookmarks = [
+            bookmark
+            for bookmark in bookmark_repository.list_bookmarks(path)
+            if bookmark.line <= editor.blockCount()
+        ]
         self._refresh_sidebar()
         self._start_chapter_parse(editor)
         self.window.statusBar().showMessage(

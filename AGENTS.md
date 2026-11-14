@@ -45,6 +45,7 @@ NovelManager/
 │   ├── services/                # 业务与 IO，可脱离界面单测
 │   │   ├── database.py          # SQLite 连接、建表与迁移
 │   │   ├── book_repository.py   # 记录读写、路径变更同步、检索
+│   │   ├── bookmark_repository.py # 书签按书籍记录读写
 │   │   ├── library_scanner.py   # 目录递归扫描与入库
 │   │   ├── text_codec.py        # 编码探测、UTF-16LE 转换与文本读写
 │   │   ├── metadata_parser.py   # 名称／作者／标签解析与回写

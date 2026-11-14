@@ -3,6 +3,8 @@
 import sqlite3
 from pathlib import Path
 
+_SCHEMA_VERSION = 1
+
 # 表结构按需求演进时只追加迁移语句，不修改既有建表语句。
 _SCHEMA = (
     """
@@ -21,6 +23,19 @@ _SCHEMA = (
         UNIQUE (filename, relative_path)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS bookmarks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        line INTEGER NOT NULL CHECK (line > 0),
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (book_id, line)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks (book_id)
+    """,
 )
 
 
@@ -32,12 +47,13 @@ def connect(db_path: Path) -> sqlite3.Connection:
 
 
 def initialize(db_path: Path) -> None:
-    """确保数据库文件与表结构存在。"""
+    """确保数据库文件与表结构存在；旧库通过 IF NOT EXISTS 增量补表。"""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = connect(db_path)
     try:
         for statement in _SCHEMA:
             conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         conn.commit()
     finally:
         conn.close()
