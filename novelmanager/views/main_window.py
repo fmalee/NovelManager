@@ -300,13 +300,20 @@ class MainWindow(QMainWindow):
 
         view_menu = self.menuBar().addMenu("视图")
 
+        # Qt 在 macOS 上把 Ctrl 映射为 Command、Alt 映射为 Option，一套写法两端都成立。
+        # 主快捷键用 Cmd+Option+方向键（更顺手），PgUp/PgDn 作为附加快捷键保留；
+        # 菜单只展示第一个，避免一行堆两个组合。
         self.next_tab_action = QAction("下一个标签", self)
-        self.next_tab_action.setShortcut(QKeySequence("Ctrl+PgDown"))
+        self.next_tab_action.setShortcuts(
+            [QKeySequence("Ctrl+Alt+Right"), QKeySequence("Ctrl+PgDown")]
+        )
         self.next_tab_action.triggered.connect(lambda: self.next_tab_requested.emit())
         view_menu.addAction(self.next_tab_action)
 
         self.previous_tab_action = QAction("上一个标签", self)
-        self.previous_tab_action.setShortcut(QKeySequence("Ctrl+PgUp"))
+        self.previous_tab_action.setShortcuts(
+            [QKeySequence("Ctrl+Alt+Left"), QKeySequence("Ctrl+PgUp")]
+        )
         self.previous_tab_action.triggered.connect(
             lambda: self.previous_tab_requested.emit()
         )
