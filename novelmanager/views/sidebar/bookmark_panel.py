@@ -18,6 +18,15 @@ from novelmanager.views.widgets.section_title import SectionTitle
 # 删除图标的点击热区：与委托绘制的图标位置保持一致。
 _ICON_SIZE = 16
 _ICON_MARGIN = METRICS.gap_s
+# 摘要只保留一小段，给右侧删除图标留出固定空间。
+_SUMMARY_MAX_CHARS = 15
+
+
+def _short_summary(text: str) -> str:
+    text = text.strip()
+    if len(text) <= _SUMMARY_MAX_CHARS:
+        return text
+    return text[:_SUMMARY_MAX_CHARS] + "…"
 
 
 def _icon_rect(option) -> QRect:
@@ -193,7 +202,8 @@ class BookmarkPanel(QWidget):
             return
         for bookmark in bookmarks:
             summary = (summaries or {}).get(bookmark.line, "")
-            item = QListWidgetItem(summary or f"第 {bookmark.line} 行")
+            short = _short_summary(summary)
+            item = QListWidgetItem(short or f"第 {bookmark.line} 行")
             item.setData(Qt.ItemDataRole.UserRole, bookmark.line)
             tooltip = f"第 {bookmark.line} 行"
             if summary:
