@@ -22,6 +22,7 @@ from novelmanager.models.chapter_model import ChapterListModel
 from novelmanager.models.document import Document
 from novelmanager.models.session import SessionState, SessionTab
 from novelmanager.services import (
+    book_identity,
     book_repository,
     bookmark_repository,
     chapter_parser,
@@ -128,6 +129,8 @@ class EditorController(QObject):
         self._empty_chapters = ChapterListModel(self)
         self._empty_chapters.set_chapters([], placeholder="尚未提取章节")
         self._stream_tasks: list[_StreamTask] = []
+        # 正在后台载入的路径：双击会在载入完成前触发第二次打开，需按文件去重。
+        self._pending_paths: list[Path] = []
         self._stream_timer = QTimer(self)
         self._stream_timer.setInterval(0)
         self._stream_timer.timeout.connect(self._pump_stream)
@@ -405,13 +408,49 @@ class EditorController(QObject):
     def open_path(self, path: Path) -> None:
         path = path.resolve()
         self._last_dir = str(path.parent)
+        if self._focus_open_tab(path):
+            return
+        # 载入是异步的，同一文件在载入完成前被再次请求时直接忽略，避免各建一个标签。
+        if any(book_identity.same_file(pending, path) for pending in self._pending_paths):
+            self.window.statusBar().showMessage(f"正在打开 {path.name}…")
+            return
         self.window.statusBar().showMessage(f"正在打开 {path.name}…")
 
+        self._pending_paths.append(path)
         thread = _LoadThread(path, self)
         thread.loaded.connect(lambda text, encoding: self._on_loaded(path, text, encoding))
         thread.failed.connect(self._on_load_failed)
+        thread.finished.connect(lambda: self._forget_pending(path))
         thread.finished.connect(thread.deleteLater)
         thread.start()
+
+    def _focus_open_tab(self, path: Path) -> bool:
+        """同一文件已在标签中打开时切过去，而不是再开一个标签。
+
+        路径按 inode 归一化比较，可合并符号链接、../ 相对路径与大小写差异；
+        未保存草稿的 path 为 None，不参与判断，不受影响。
+        """
+        for index in range(self.area.count()):
+            editor = self.area.widget(index)
+            if not isinstance(editor, EditorWidget):
+                continue
+            opened = editor.document_state.path
+            if opened is None or not book_identity.same_file(opened, path):
+                continue
+            self.area.setCurrentIndex(index)
+            # 编辑器实例没有重建，光标与滚动位置本就保留，这里只确保阅读位置可见。
+            editor.ensureCursorVisible()
+            editor.setFocus()
+            self.window.statusBar().showMessage(f"已切换到已打开的 {path.name}", 4000)
+            return True
+        return False
+
+    def _forget_pending(self, path: Path) -> None:
+        self._pending_paths = [
+            pending
+            for pending in self._pending_paths
+            if not book_identity.same_file(pending, path)
+        ]
 
     def save_current(self) -> bool:
         editor = self.area.current_editor()
