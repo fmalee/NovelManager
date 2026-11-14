@@ -28,6 +28,8 @@
 NovelManager/
 ├── main.py                      # 应用入口：创建 QApplication
 ├── requirements.txt             # 运行依赖（锁定版本）
+├── scripts/
+│   └── run.sh                   # 启动脚本：设置 PYTHONPYCACHEPREFIX 后运行应用
 ├── assets/                      # 随仓库分发的静态资源
 │   ├── icons/                   # 图标（SVG）
 │   └── fonts/                   # 阅读字体
@@ -141,6 +143,9 @@ NovelManager/
 ## 开发环境
 
 - 使用 `venv` 虚拟环境（项目根目录下 `.venv`），不污染系统环境；所有命令在激活虚拟环境后执行。
+- 启动应用统一使用 `./scripts/run.sh`。该脚本入库，重建 `.venv` 后无需额外配置即可复现：它把 `PYTHONPYCACHEPREFIX` 指向 `${TMPDIR:-/tmp}/novelmanager-pycache`，让字节码缓存写入系统临时目录，不在仓库内生成 `__pycache__`。
+- 当前 `.venv/bin/activate` 已在本地追加同样的导出，激活后直接 `python main.py` 也生效；但该文件不入库，重建环境后如需激活方式，按 `scripts/run.sh` 中的写法重新追加。
+- 其他导入项目模块的命令（如测试）也应带上同一 `PYTHONPYCACHEPREFIX`；仓库内不保留 `__pycache__` 与 `.pyc`，忽略规则已在 `.gitignore` 中覆盖。
 - 依赖清单随实现补充，新增依赖需在清单中锁定版本。
 
 ## 分支与提交
