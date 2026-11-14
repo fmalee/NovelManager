@@ -66,6 +66,34 @@ class EditorWidget(QPlainTextEdit):
         self.document().setModified(True)
         self.moveCursor(QTextCursor.MoveOperation.Start)
 
+    def replace_range(self, start: int, end: int, replacement: str) -> None:
+        """替换字符区间并按位移还原光标，保持撤销栈可用。"""
+        cursor = self.textCursor()
+        anchor = cursor.anchor()
+        position = cursor.position()
+
+        edit = QTextCursor(self.document())
+        edit.beginEditBlock()
+        edit.setPosition(start)
+        edit.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        edit.insertText(replacement)
+        edit.endEditBlock()
+
+        delta = len(replacement) - (end - start)
+
+        def remap(value: int) -> int:
+            if value <= start:
+                return value
+            if value >= end:
+                return value + delta
+            # 光标原本落在被替换区间内，放到新内容末尾。
+            return start + len(replacement)
+
+        restored = QTextCursor(self.document())
+        restored.setPosition(remap(anchor))
+        restored.setPosition(remap(position), QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(restored)
+
     def set_search_pattern(self, pattern: str, use_regex: bool) -> None:
         if not pattern:
             self.clear_search_highlight()

@@ -49,7 +49,8 @@ NovelManager/
 │   │   ├── bookmark_repository.py # 书签按书籍记录读写
 │   │   ├── library_scanner.py   # 目录递归扫描与入库
 │   │   ├── text_codec.py        # 编码探测、UTF-16LE 转换与文本读写
-│   │   ├── metadata_parser.py   # 名称／作者／标签解析与回写
+│   │   ├── metadata_parser.py   # 名称／作者／标签解析
+│   │   ├── metadata_writer.py   # 元数据写回正文：计算最小替换区间
 │   │   ├── chapter_parser.py    # 章节提取
 │   │   ├── tidy.py              # 一键整理流程
 │   │   ├── tidy_rules.py        # 可追加的正则整理规则与内置搜索正则
@@ -72,12 +73,13 @@ NovelManager/
 │   │   │   └── bookmark_panel.py   # 书签侧栏
 │   │   ├── library/
 │   │   │   ├── shelf_panel.py      # 书架树、历史／追更切换
-│   │   │   └── star_rating.py      # 五星评分控件
+│   │   │   └── star_rating.py      # 书架列表的五星评分绘制委托
 │   │   ├── palette/
 │   │   │   └── command_palette.py  # Command Palette 检索与打开
 │   │   ├── dialogs/
 │   │   │   └── close_confirm.py    # 关闭未保存标签的确认对话框
 │   │   └── widgets/                # 其它可复用控件
+│   │       └── star_rating.py      # 元数据栏的五星评分控件
 │   └── utils/
 │       ├── paths.py             # 资源与数据目录解析，避免硬编码路径
 │       └── text.py              # 与业务无关的文本工具
@@ -121,6 +123,7 @@ NovelManager/
   - 作者：取正文前十行 `作者：` 前缀后的内容，未发现则用「佚名」。
   - 标签：取正文前十行 `主题：` 前缀后的内容，未发现则用所在目录名；展示时空格分隔，写回文本时用逗号分隔。
   - 评分：5 分制。
+- 元数据编辑写回：书名／作者／标签改动先写正文前 10 行（缺失时按「书名 → 作者 → 标签」顺序补行），再同步数据库；写回采用一次最小区间替换，保留撤销栈并按位移还原光标，同时触发未保存标记。评分只写数据库、不改正文。
 - 数据库仅用于展示与快速检索；打开文本后以文本内容为准，并回写更新数据库记录。
 - 编辑状态（打开的多标签、未保存内容、阅读进度）需持久化，重启后恢复。
 

@@ -26,6 +26,11 @@ def _find_value(lines: list[str], pattern: re.Pattern[str]) -> str | None:
     return None
 
 
+def split_tags(value: str) -> list[str]:
+    """标签在正文与数据库里用逗号分隔，编辑时也允许空格分隔。"""
+    return [tag for tag in _TAG_SPLITTER.split(value) if tag]
+
+
 def parse(path: Path, text: str) -> Book:
     filename, relative = book_key(path)
     # 只切前 10 行，不扫描全文；元数据约定都位于开头。
@@ -40,7 +45,7 @@ def parse(path: Path, text: str) -> Book:
 
     tags_text = _find_value(lines, _TAGS_PATTERN)
     if tags_text:
-        tags = [tag for tag in _TAG_SPLITTER.split(tags_text) if tag]
+        tags = split_tags(tags_text)
     else:
         directory = path.parent.name
         tags = [directory] if directory else []

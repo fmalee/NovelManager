@@ -24,6 +24,8 @@ from novelmanager.services import (
     book_repository,
     bookmark_repository,
     chapter_parser,
+    metadata_parser,
+    metadata_writer,
     search,
     session_store,
     text_codec,
@@ -91,6 +93,7 @@ class EditorController(QObject):
         self.window = window
         self.area = window.editor_area
         self.find_bar = window.find_bar
+        self.metadata_bar = window.metadata_bar
         self.chapter_panel = window.chapter_panel
         self.bookmark_panel = window.bookmark_panel
         self._block_counts: dict[EditorWidget, int] = {}
@@ -134,11 +137,14 @@ class EditorController(QObject):
         self.find_bar.replace_all_requested.connect(self.replace_all)
         self.find_bar.pattern_changed.connect(lambda _text: self._apply_search_highlight())
         self.find_bar.closed.connect(self.close_find_bar)
+        self.metadata_bar.field_committed.connect(self._commit_metadata_field)
+        self.metadata_bar.rating_selected.connect(self._commit_rating)
         self.area.currentChanged.connect(lambda _index: self._apply_search_highlight())
         self.area.currentChanged.connect(lambda _index: self._refresh_sidebar())
         self.area.currentChanged.connect(lambda _index: self._flush_bookmarks())
         self.area.currentChanged.connect(lambda _index: self._flush_progress())
         self.area.currentChanged.connect(lambda _index: self._update_book_title())
+        self.area.currentChanged.connect(lambda _index: self._refresh_metadata_bar())
 
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
@@ -148,6 +154,7 @@ class EditorController(QObject):
     def new_tab(self) -> EditorWidget:
         editor = self.area.new_tab()
         self._track_editor(editor)
+        self._refresh_metadata_bar()
         return editor
 
     def restore_session(self) -> int:
@@ -244,6 +251,7 @@ class EditorController(QObject):
         self._refresh_sidebar()
         # 恢复完成时当前标签可能未变化（不触发 currentChanged），这里补一次标题刷新。
         self._update_book_title()
+        self._refresh_metadata_bar()
         message = f"已恢复 {self.area.count()} 个标签"
         if self._restore_skipped:
             message += f"，跳过 {self._restore_skipped} 个缺失文件"
@@ -482,6 +490,7 @@ class EditorController(QObject):
             if isinstance(widget, EditorWidget):
                 widget.set_locked(locked)
         self.window.set_locked(locked)
+        self.metadata_bar.set_locked(locked)
         if locked:
             editor = self.area.current_editor()
             if editor is not None:
@@ -748,6 +757,7 @@ class EditorController(QObject):
         self._sync_metadata(editor, text)
         if editor is self.area.current_editor():
             self._update_book_title()
+            self._refresh_metadata_bar()
         self.window.statusBar().showMessage(f"已保存 {path.name}", 5000)
         return True
 
@@ -761,6 +771,64 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         book = editor.document_state.book if editor is not None else None
         self.window.set_book_title(book)
+
+    def _refresh_metadata_bar(self) -> None:
+        editor = self.area.current_editor()
+        book = editor.document_state.book if editor is not None else None
+        self.metadata_bar.set_book(book)
+
+    def _commit_metadata_field(self, field: str, value: str) -> None:
+        """元数据栏提交：改正文（可撤销）后重新解析，并同步数据库。"""
+        editor = self.area.current_editor()
+        if editor is None or self._locked:
+            return
+        document = editor.document_state
+        if document.path is None:
+            self._refresh_metadata_bar()
+            return
+        if field in ("title", "tags") and not value:
+            # 空书名/空标签无法被解析规则识别，按放弃处理。
+            self._refresh_metadata_bar()
+            return
+
+        text = editor.toPlainText()
+        if field == "title":
+            edit = metadata_writer.rewrite_header(text, title=value)
+        elif field == "author":
+            edit = metadata_writer.rewrite_header(
+                text, author=value or "佚名"
+            )
+        elif field == "tags":
+            edit = metadata_writer.rewrite_header(
+                text, tags=metadata_parser.split_tags(value)
+            )
+        else:
+            return
+
+        if edit is None:
+            self._refresh_metadata_bar()
+            return
+
+        editor.replace_range(edit.start, edit.end, edit.replacement)
+        document.book = book_repository.sync_metadata(document.path, editor.toPlainText())
+        self._refresh_metadata_bar()
+        self._update_book_title()
+        labels = {"title": "书名", "author": "作者", "tags": "标签"}
+        self.window.statusBar().showMessage(
+            f"已更新{labels[field]}，保存后写入文件", 4000
+        )
+
+    def _commit_rating(self, rating: int) -> None:
+        """评分只写数据库，不改正文。"""
+        editor = self.area.current_editor()
+        if editor is None or self._locked:
+            return
+        book = editor.document_state.book
+        if book is None or book.book_id is None:
+            return
+        book_repository.set_rating(book.book_id, rating)
+        book.rating = min(max(0, rating), 5)
+        self.metadata_bar.set_book(book)
 
     def _on_loaded(self, path: Path, text: str, encoding: str) -> None:
         document = Document(path=path, encoding=encoding)
@@ -776,6 +844,7 @@ class EditorController(QObject):
         self._refresh_sidebar()
         self._start_chapter_parse(editor)
         self._update_book_title()
+        self._refresh_metadata_bar()
         message = f"已打开 {path.name}（编码：{encoding.upper()}）"
         if document.book is not None:
             tags = " ".join(document.book.tags) or "无标签"

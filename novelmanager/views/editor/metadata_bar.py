@@ -1,0 +1,140 @@
+"""元数据栏：点击字段就地编辑，回车提交，失焦放弃；评分直接点星。"""
+
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+
+from novelmanager.models.book import Book
+from novelmanager.views.widgets.star_rating import StarRatingWidget
+
+
+class _ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+class _InlineField(QWidget):
+    """显示值与输入框叠放，点击进入编辑，回车提交，失焦恢复原值。"""
+
+    committed = Signal(str)
+
+    def __init__(self, caption: str, parent=None) -> None:
+        super().__init__(parent)
+        self._value = ""
+        self._editable = False
+        self._editing = False
+
+        self.caption_label = QLabel(caption, self)
+        self.value_label = _ClickableLabel("—", self)
+        self.edit = QLineEdit(self)
+        self.edit.hide()
+        self.edit.installEventFilter(self)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(self.caption_label)
+        layout.addWidget(self.value_label, 1)
+        layout.addWidget(self.edit, 1)
+
+        self.value_label.clicked.connect(self.start_edit)
+        self.edit.returnPressed.connect(self._commit)
+
+    def set_value(self, value: str, *, editable: bool) -> None:
+        if self._editing:
+            self._finish()
+        self._value = value
+        self._editable = editable
+        self.value_label.setText(value or "—")
+        self.value_label.setEnabled(editable)
+        self.value_label.setCursor(
+            Qt.CursorShape.PointingHandCursor
+            if editable
+            else Qt.CursorShape.ArrowCursor
+        )
+        self.value_label.setToolTip(f"点击编辑{self.caption_label.text()}" if editable else "")
+
+    def start_edit(self) -> None:
+        if not self._editable or self._editing:
+            return
+        self._editing = True
+        self.edit.setText(self._value)
+        self.value_label.hide()
+        self.edit.show()
+        self.edit.setFocus()
+        self.edit.selectAll()
+
+    def eventFilter(self, obj, event) -> bool:
+        if (
+            obj is self.edit
+            and event.type() == QEvent.Type.FocusOut
+            and self._editing
+        ):
+            # 失焦视为放弃，恢复为进入编辑前的值。
+            self._finish()
+        return super().eventFilter(obj, event)
+
+    def _commit(self) -> None:
+        value = self.edit.text().strip()
+        self._finish()
+        if value != self._value:
+            self.committed.emit(value)
+
+    def _finish(self) -> None:
+        self._editing = False
+        self.edit.hide()
+        self.value_label.setText(self._value or "—")
+        self.value_label.show()
+
+
+class MetadataBar(QWidget):
+    field_committed = Signal(str, str)
+    rating_selected = Signal(int)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._book: Book | None = None
+        self._locked = False
+
+        self.fields = {
+            "title": _InlineField("书名", self),
+            "author": _InlineField("作者", self),
+            "tags": _InlineField("标签", self),
+        }
+        self.rating_caption = QLabel("评分", self)
+        self.rating_widget = StarRatingWidget(self)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 2, 8, 2)
+        layout.setSpacing(12)
+        layout.addWidget(self.fields["title"], 2)
+        layout.addWidget(self.fields["author"], 1)
+        layout.addWidget(self.fields["tags"], 2)
+        layout.addWidget(self.rating_caption)
+        layout.addWidget(self.rating_widget)
+
+        for name, field in self.fields.items():
+            field.committed.connect(
+                lambda value, key=name: self.field_committed.emit(key, value)
+            )
+        self.rating_widget.rating_selected.connect(self.rating_selected.emit)
+
+        self.set_book(None)
+
+    def set_book(self, book: Book | None) -> None:
+        self._book = book
+        editable = book is not None and not self._locked
+        self.setEnabled(book is not None)
+        self.fields["title"].set_value(book.title if book else "", editable=editable)
+        self.fields["author"].set_value(book.author if book else "", editable=editable)
+        tags = " ".join(book.tags) if book else ""
+        self.fields["tags"].set_value(tags, editable=editable)
+        self.rating_widget.set_rating(book.rating if book else 0)
+        self.rating_widget.set_read_only(not editable)
+
+    def set_locked(self, locked: bool) -> None:
+        self._locked = locked
+        self.set_book(self._book)

@@ -9,6 +9,7 @@ from novelmanager.models.book import Book
 from novelmanager.models.search_rule import SearchRule
 from novelmanager.views.editor.editor_area import EditorArea
 from novelmanager.views.editor.find_replace_bar import FindReplaceBar
+from novelmanager.views.editor.metadata_bar import MetadataBar
 from novelmanager.views.library.shelf_panel import ShelfPanel
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
@@ -31,6 +32,7 @@ class MainWindow(QMainWindow):
         self.resize(1100, 760)
 
         self.editor_area = EditorArea(self)
+        self.metadata_bar = MetadataBar(self)
         self.find_bar = FindReplaceBar(search_rules, self)
         self.find_bar.hide()
 
@@ -39,6 +41,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.editor_area, 1)
+        layout.addWidget(self.metadata_bar)
         layout.addWidget(self.find_bar)
         self.setCentralWidget(central)
 
