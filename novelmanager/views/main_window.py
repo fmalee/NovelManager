@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QVBoxLayout, QWidget
 
 from novelmanager.constants import APP_DISPLAY_NAME
 from novelmanager.models.search_rule import SearchRule
@@ -17,6 +17,7 @@ class MainWindow(QMainWindow):
     save_requested = Signal()
     find_requested = Signal()
     tidy_requested = Signal()
+    lock_toggled = Signal(bool)
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -35,8 +36,23 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.find_bar)
         self.setCentralWidget(central)
 
+        self.lock_label = QLabel("已锁定 · 空格翻页", self)
+        self.lock_label.setVisible(False)
+        self.statusBar().addPermanentWidget(self.lock_label)
+
         self._build_sidebar()
         self._build_menu()
+
+    def set_locked(self, locked: bool) -> None:
+        self.lock_action.blockSignals(True)
+        self.lock_action.setChecked(locked)
+        self.lock_action.blockSignals(False)
+        self.lock_label.setVisible(locked)
+        self.tidy_action.setEnabled(not locked)
+        self.statusBar().showMessage(
+            "已锁定，空格向下翻页，Shift+空格向上翻页" if locked else "已解锁，可继续编辑",
+            4000,
+        )
 
     def _build_sidebar(self) -> None:
         self.chapter_panel = ChapterPanel(self)
@@ -78,6 +94,12 @@ class MainWindow(QMainWindow):
         self.tidy_action = QAction("一键整理", self)
         self.tidy_action.triggered.connect(lambda: self.tidy_requested.emit())
         edit_menu.addAction(self.tidy_action)
+
+        self.lock_action = QAction("锁定阅读", self)
+        self.lock_action.setCheckable(True)
+        self.lock_action.setShortcut(QKeySequence("Ctrl+L"))
+        self.lock_action.toggled.connect(self.lock_toggled.emit)
+        edit_menu.addAction(self.lock_action)
 
         view_menu = self.menuBar().addMenu("视图")
 

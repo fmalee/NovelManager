@@ -11,6 +11,7 @@ from novelmanager.models.chapter import Chapter
 class Document:
     path: Path | None = None
     encoding: str | None = None
+    progress_line: int = 0
     chapters: list[Chapter] = field(default_factory=list)
     bookmarks: list[Bookmark] = field(default_factory=list)
 

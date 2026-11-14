@@ -3,7 +3,15 @@
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QObject, QStandardPaths, QThread, QTimer, Signal
+from PySide6.QtCore import (
+    QCoreApplication,
+    QObject,
+    QPoint,
+    QStandardPaths,
+    QThread,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
@@ -78,6 +86,7 @@ class EditorController(QObject):
         self._block_counts: dict[EditorWidget, int] = {}
         self._tracked_editors: set[EditorWidget] = set()
         self._dirty_bookmark_editors: set[EditorWidget] = set()
+        self._locked = False
         self._bookmark_timer = QTimer(self)
         self._bookmark_timer.setSingleShot(True)
         self._bookmark_timer.setInterval(800)
@@ -94,6 +103,7 @@ class EditorController(QObject):
         window.save_requested.connect(self.save_current)
         window.find_requested.connect(self.show_find_bar)
         window.tidy_requested.connect(self.tidy_current)
+        window.lock_toggled.connect(self.set_locked)
 
         self.find_bar.find_next_requested.connect(self.find_next)
         self.find_bar.find_previous_requested.connect(self.find_previous)
@@ -181,6 +191,9 @@ class EditorController(QObject):
         pattern = self.find_bar.find_text()
         if editor is None or not pattern:
             return
+        if self._locked:
+            self.window.statusBar().showMessage("已锁定，无法替换文本", 3000)
+            return
 
         try:
             new_text, count = search.replace_all(
@@ -245,6 +258,9 @@ class EditorController(QObject):
         editor = self.area.current_editor()
         if editor is None:
             return
+        if self._locked:
+            self.window.statusBar().showMessage("已锁定，无法整理文本", 3000)
+            return
         text = editor.toPlainText()
         if not text:
             self.window.statusBar().showMessage("当前文档为空，无需整理", 3000)
@@ -283,6 +299,39 @@ class EditorController(QObject):
         self.window.tidy_action.setEnabled(True)
         self.window.statusBar().showMessage(message, 5000)
 
+    def set_locked(self, locked: bool) -> None:
+        self._locked = locked
+        for index in range(self.area.count()):
+            widget = self.area.widget(index)
+            if isinstance(widget, EditorWidget):
+                widget.set_locked(locked)
+        self.window.set_locked(locked)
+        if locked:
+            editor = self.area.current_editor()
+            if editor is not None:
+                editor.setFocus()
+
+    def _page(self, direction: int) -> None:
+        """按视口可见行数翻页，并把光标带到新页顶部，避免停在不可见位置。"""
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+
+        top = editor.cursorForPosition(QPoint(0, 0)).blockNumber()
+        bottom = editor.cursorForPosition(
+            QPoint(0, editor.viewport().height() - 1)
+        ).blockNumber()
+        page_lines = max(1, bottom - top)
+        target = max(0, min(editor.blockCount() - 1, top + direction * page_lines))
+
+        # QPlainTextEdit 的垂直滚动条以行（块）为单位。
+        editor.verticalScrollBar().setValue(target)
+        cursor = QTextCursor(editor.document().findBlockByNumber(target))
+        editor.setTextCursor(cursor)
+        line = target + 1
+        editor.document_state.progress_line = line
+        self.window.statusBar().showMessage(f"阅读到第 {line} 行", 2000)
+
     def _track_editor(self, editor: EditorWidget) -> None:
         if editor not in self._tracked_editors:
             self._tracked_editors.add(editor)
@@ -291,6 +340,8 @@ class EditorController(QObject):
                     target, position, removed, added
                 )
             )
+            editor.page_requested.connect(self._page)
+        editor.set_locked(self._locked)
         self._block_counts[editor] = editor.blockCount()
 
     def _refresh_sidebar(self) -> None:

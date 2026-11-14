@@ -1,6 +1,6 @@
 """编辑器控件：QPlainTextEdit 子类，承载阅读与编辑的基础行为。"""
 
-from PySide6.QtCore import QPoint, QRegularExpression, Qt
+from PySide6.QtCore import QPoint, QRegularExpression, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
@@ -15,19 +15,36 @@ _MAX_HIGHLIGHTS = 1000
 
 
 class EditorWidget(QPlainTextEdit):
+    page_requested = Signal(int)
+
     def __init__(self, document: Document | None = None, parent=None) -> None:
         super().__init__(parent)
         self.document_state = document if document is not None else Document()
         self._search_regex: QRegularExpression | None = None
+        self._locked = False
 
         self.verticalScrollBar().valueChanged.connect(self._refresh_search_highlights)
         self.textChanged.connect(self._refresh_search_highlights)
 
     def keyPressEvent(self, event) -> None:
+        if self._locked:
+            if event.key() == Qt.Key.Key_Space:
+                backward = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                self.page_requested.emit(-1 if backward else 1)
+                event.accept()
+                return
+            # 只读状态下其余按键交给基类处理，避免绕过程序化修改文本。
+            super().keyPressEvent(event)
+            return
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             self._newline_with_indent()
             return
         super().keyPressEvent(event)
+
+    def set_locked(self, locked: bool) -> None:
+        """锁定只关闭输入，保留光标移动与滚动，供阅读时翻页。"""
+        self._locked = locked
+        self.setReadOnly(locked)
 
     def load_text(self, text: str) -> None:
         """一次性批量载入文本，避免逐段插入的重排开销。"""
