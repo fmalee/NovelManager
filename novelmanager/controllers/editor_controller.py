@@ -906,7 +906,7 @@ class EditorController(QObject):
             encoding_label = encoding.upper().replace("_", "-")
             message += f" · {encoding_label}"
             if document.book.word_count:
-                message += f" · {document.book.word_count} 字"
+                message += f" · {document.book.word_count:,} 字"
         self.window.statusBar().showMessage(message, 6000)
 
     def _on_load_failed(self, message: str) -> None:
