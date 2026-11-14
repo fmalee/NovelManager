@@ -74,6 +74,8 @@ NovelManager/
 │   │   │   └── star_rating.py      # 五星评分控件
 │   │   ├── palette/
 │   │   │   └── command_palette.py  # Command Palette 检索与打开
+│   │   ├── dialogs/
+│   │   │   └── close_confirm.py    # 关闭未保存标签的确认对话框
 │   │   └── widgets/                # 其它可复用控件
 │   └── utils/
 │       ├── paths.py             # 资源与数据目录解析，避免硬编码路径

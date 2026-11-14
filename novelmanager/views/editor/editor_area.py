@@ -11,6 +11,7 @@ class EditorArea(QTabWidget):
         super().__init__(parent)
         self.setDocumentMode(True)
         self.setMovable(True)
+        self.setTabsClosable(True)
         self._untitled_count = 0
         self._titles: dict[EditorWidget, str] = {}
 

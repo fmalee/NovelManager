@@ -18,6 +18,9 @@ class MainWindow(QMainWindow):
     find_requested = Signal()
     tidy_requested = Signal()
     lock_toggled = Signal(bool)
+    close_current_requested = Signal()
+    close_others_requested = Signal()
+    close_all_requested = Signal()
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -83,6 +86,24 @@ class MainWindow(QMainWindow):
         self.save_action.setShortcut(QKeySequence.StandardKey.Save)
         self.save_action.triggered.connect(lambda: self.save_requested.emit())
         file_menu.addAction(self.save_action)
+
+        file_menu.addSeparator()
+        self.close_action = QAction("关闭标签", self)
+        self.close_action.setShortcut(QKeySequence("Ctrl+W"))
+        self.close_action.triggered.connect(lambda: self.close_current_requested.emit())
+        file_menu.addAction(self.close_action)
+
+        self.close_others_action = QAction("关闭其他标签", self)
+        self.close_others_action.setShortcut(QKeySequence("Ctrl+Shift+W"))
+        self.close_others_action.triggered.connect(
+            lambda: self.close_others_requested.emit()
+        )
+        file_menu.addAction(self.close_others_action)
+
+        self.close_all_action = QAction("关闭全部标签", self)
+        self.close_all_action.setShortcut(QKeySequence("Ctrl+Alt+W"))
+        self.close_all_action.triggered.connect(lambda: self.close_all_requested.emit())
+        file_menu.addAction(self.close_all_action)
 
         edit_menu = self.menuBar().addMenu("编辑")
 

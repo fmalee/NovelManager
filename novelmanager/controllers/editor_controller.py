@@ -28,6 +28,7 @@ from novelmanager.services import (
     text_codec,
     tidy,
 )
+from novelmanager.views.dialogs.close_confirm import ask_close_unsaved
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
@@ -119,6 +120,10 @@ class EditorController(QObject):
 
         window.open_requested.connect(self.open_file_dialog)
         window.save_requested.connect(self.save_current)
+        window.close_current_requested.connect(self.close_current_tab)
+        window.close_others_requested.connect(self.close_other_tabs)
+        window.close_all_requested.connect(self.close_all_tabs)
+        self.area.tabCloseRequested.connect(self.close_tab)
         window.find_requested.connect(self.show_find_bar)
         window.tidy_requested.connect(self.tidy_current)
         window.lock_toggled.connect(self.set_locked)
@@ -310,21 +315,22 @@ class EditorController(QObject):
         thread.finished.connect(thread.deleteLater)
         thread.start()
 
-    def save_current(self) -> None:
+    def save_current(self) -> bool:
         editor = self.area.current_editor()
         if editor is None:
-            return
+            return False
         document = editor.document_state
         if document.path is None and not self._ask_save_path(document):
-            return
+            return False
         if not self._write(editor):
-            return
+            return False
         self._dirty_bookmark_editors.discard(editor)
         if not self._dirty_bookmark_editors:
             self._bookmark_timer.stop()
         if document.path is not None:
             # 保存时统一回写，首次保存也借此把会话内书签纳入数据库。
             bookmark_repository.replace_bookmarks(document.path, document.bookmarks)
+        return True
 
     def show_find_bar(self) -> None:
         editor = self.area.current_editor()
@@ -634,6 +640,72 @@ class EditorController(QObject):
         if editor is self.area.current_editor():
             self.bookmark_panel.set_bookmarks(document.bookmarks)
         self._mark_bookmarks_dirty(editor)
+
+    def close_tab(self, index: int) -> None:
+        if index < 0:
+            return
+        self._close_tabs([index])
+
+    def close_current_tab(self) -> None:
+        self._close_tabs([self.area.currentIndex()])
+
+    def close_other_tabs(self) -> None:
+        current = self.area.currentIndex()
+        self._close_tabs(
+            [index for index in range(self.area.count()) if index != current]
+        )
+
+    def close_all_tabs(self) -> None:
+        self._close_tabs(list(range(self.area.count())))
+
+    def _close_tabs(self, indices: list[int]) -> None:
+        """批量关闭共用一次确认；未保存标签可全部保存、全部放弃或取消。"""
+        editors: list[EditorWidget] = []
+        for index in indices:
+            widget = self.area.widget(index)
+            if isinstance(widget, EditorWidget):
+                editors.append(widget)
+        if not editors:
+            return
+
+        unsaved = [editor for editor in editors if self._is_unsaved(editor)]
+        if unsaved:
+            titles = [
+                self.area.tab_title(editor)
+                or (editor.document_state.path.name if editor.document_state.path else "未命名")
+                for editor in unsaved
+            ]
+            decision = ask_close_unsaved(self.window, titles)
+            if decision == "cancel":
+                return
+            if decision == "save":
+                for editor in unsaved:
+                    self.area.setCurrentWidget(editor)
+                    if not self.save_current():
+                        return
+
+        self._flush_bookmarks()
+        for editor in editors:
+            row_id = self._session_row_ids.pop(editor, None)
+            if row_id is not None:
+                session_store.delete_tab(row_id)
+            self._tracked_editors.discard(editor)
+            self._block_counts.pop(editor, None)
+            self._dirty_bookmark_editors.discard(editor)
+            self._progress_dirty.discard(editor)
+            index = self.area.indexOf(editor)
+            if index >= 0:
+                self.area.removeTab(index)
+        if self.area.count() == 0:
+            # 保持至少一个编辑页，避免出现无标签的空窗口。
+            self.new_tab()
+        self._refresh_sidebar()
+
+    def _is_unsaved(self, editor: EditorWidget) -> bool:
+        document = editor.document_state
+        return editor.document().isModified() or (
+            document.path is None and bool(editor.toPlainText())
+        )
 
     def _ask_save_path(self, document: Document) -> bool:
         suggested = str(Path(self._last_dir) / "未命名.txt")

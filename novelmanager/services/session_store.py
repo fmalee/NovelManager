@@ -104,3 +104,9 @@ def update_progress(row_id: int, line: int) -> None:
             "UPDATE session_tabs SET progress_line = ? WHERE id = ?",
             (line, row_id),
         )
+
+
+def delete_tab(row_id: int) -> None:
+    """关闭标签时立即移除记录，连带清理压缩草稿。"""
+    with _connection() as conn:
+        conn.execute("DELETE FROM session_tabs WHERE id = ?", (row_id,))
