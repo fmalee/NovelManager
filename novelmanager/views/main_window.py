@@ -40,6 +40,8 @@ class MainWindow(QMainWindow):
     close_all_requested = Signal()
     command_palette_requested = Signal()
     appearance_changed = Signal(str)
+    next_tab_requested = Signal()
+    previous_tab_requested = Signal()
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -269,6 +271,20 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.tidy_action)
 
         view_menu = self.menuBar().addMenu("视图")
+
+        self.next_tab_action = QAction("下一个标签", self)
+        self.next_tab_action.setShortcut(QKeySequence("Ctrl+PgDown"))
+        self.next_tab_action.triggered.connect(lambda: self.next_tab_requested.emit())
+        view_menu.addAction(self.next_tab_action)
+
+        self.previous_tab_action = QAction("上一个标签", self)
+        self.previous_tab_action.setShortcut(QKeySequence("Ctrl+PgUp"))
+        self.previous_tab_action.triggered.connect(
+            lambda: self.previous_tab_requested.emit()
+        )
+        view_menu.addAction(self.previous_tab_action)
+
+        view_menu.addSeparator()
 
         self.shelf_action = QAction("显示书库", self)
         self.shelf_action.setCheckable(True)

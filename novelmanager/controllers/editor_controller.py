@@ -166,6 +166,8 @@ class EditorController(QObject):
         window.close_current_requested.connect(self.close_current_tab)
         window.close_others_requested.connect(self.close_other_tabs)
         window.close_all_requested.connect(self.close_all_tabs)
+        window.next_tab_requested.connect(self.next_tab)
+        window.previous_tab_requested.connect(self.previous_tab)
         self.area.tabCloseRequested.connect(self.close_tab)
         window.find_requested.connect(self.show_find_bar)
         window.tidy_requested.connect(self.tidy_current)
@@ -836,6 +838,18 @@ class EditorController(QObject):
         if editor is self.area.current_editor():
             self.bookmark_panel.set_bookmarks(document.bookmarks)
         self._mark_bookmarks_dirty(editor)
+
+    def next_tab(self) -> None:
+        self._cycle_tab(1)
+
+    def previous_tab(self) -> None:
+        self._cycle_tab(-1)
+
+    def _cycle_tab(self, step: int) -> None:
+        count = self.area.count()
+        if count < 2:
+            return
+        self.area.setCurrentIndex((self.area.currentIndex() + step) % count)
 
     def close_tab(self, index: int) -> None:
         if index < 0:
