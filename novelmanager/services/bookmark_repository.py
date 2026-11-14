@@ -75,19 +75,21 @@ def add_bookmark(path: Path, line: int, note: str = "") -> None:
         )
 
 
-def add_bookmarks(path: Path, bookmarks: list[Bookmark]) -> None:
-    """首次保存后把内存中的书签一次性纳入数据库。"""
-    if not bookmarks:
-        return
+def replace_bookmarks(path: Path, bookmarks: list[Bookmark]) -> None:
+    """整体回写某本书的书签，用于行号漂移后的合并写入。"""
     with _connection() as conn:
         book_id = _ensure_book(conn, path)
+        conn.execute("DELETE FROM bookmarks WHERE book_id = ?", (book_id,))
+        seen: set[int] = set()
+        rows = []
+        for bookmark in bookmarks:
+            if bookmark.line in seen:
+                continue
+            seen.add(bookmark.line)
+            rows.append((book_id, bookmark.line, bookmark.note))
         conn.executemany(
-            """
-            INSERT INTO bookmarks (book_id, line, note)
-            VALUES (?, ?, ?)
-            ON CONFLICT (book_id, line) DO UPDATE SET note = excluded.note
-            """,
-            [(book_id, bookmark.line, bookmark.note) for bookmark in bookmarks],
+            "INSERT INTO bookmarks (book_id, line, note) VALUES (?, ?, ?)",
+            rows,
         )
 
 

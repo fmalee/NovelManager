@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, QThread, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QStandardPaths, QThread, QTimer, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
@@ -77,6 +77,14 @@ class EditorController(QObject):
         self.bookmark_panel = window.bookmark_panel
         self._block_counts: dict[EditorWidget, int] = {}
         self._tracked_editors: set[EditorWidget] = set()
+        self._dirty_bookmark_editors: set[EditorWidget] = set()
+        self._bookmark_timer = QTimer(self)
+        self._bookmark_timer.setSingleShot(True)
+        self._bookmark_timer.setInterval(800)
+        self._bookmark_timer.timeout.connect(self._flush_bookmarks)
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._flush_bookmarks)
         self._last_dir = (
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
             or str(Path.home())
@@ -94,6 +102,7 @@ class EditorController(QObject):
         self.find_bar.closed.connect(self.close_find_bar)
         self.area.currentChanged.connect(lambda _index: self._apply_search_highlight())
         self.area.currentChanged.connect(lambda _index: self._refresh_sidebar())
+        self.area.currentChanged.connect(lambda _index: self._flush_bookmarks())
 
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
@@ -131,14 +140,16 @@ class EditorController(QObject):
         if editor is None:
             return
         document = editor.document_state
-        had_path = document.path is not None
-        if not had_path and not self._ask_save_path(document):
+        if document.path is None and not self._ask_save_path(document):
             return
         if not self._write(editor):
             return
-        if not had_path and document.path is not None:
-            # 新文档保存后才有稳定身份，此时把会话内书签纳入数据库。
-            bookmark_repository.add_bookmarks(document.path, document.bookmarks)
+        self._dirty_bookmark_editors.discard(editor)
+        if not self._dirty_bookmark_editors:
+            self._bookmark_timer.stop()
+        if document.path is not None:
+            # 保存时统一回写，首次保存也借此把会话内书签纳入数据库。
+            bookmark_repository.replace_bookmarks(document.path, document.bookmarks)
 
     def show_find_bar(self) -> None:
         editor = self.area.current_editor()
@@ -349,6 +360,23 @@ class EditorController(QObject):
         editor.centerCursor()
         editor.setFocus()
 
+    def _mark_bookmarks_dirty(self, editor: EditorWidget) -> None:
+        """标记书签行号已漂移；未保存文档没有稳定身份，保持只在内存中。"""
+        if editor.document_state.path is None:
+            return
+        self._dirty_bookmark_editors.add(editor)
+        self._bookmark_timer.start()
+
+    def _flush_bookmarks(self) -> None:
+        self._bookmark_timer.stop()
+        pending = list(self._dirty_bookmark_editors)
+        self._dirty_bookmark_editors.clear()
+        for editor in pending:
+            document = editor.document_state
+            if document.path is None:
+                continue
+            bookmark_repository.replace_bookmarks(document.path, document.bookmarks)
+
     def _on_contents_change(self, editor: EditorWidget, position: int, removed: int, added: int) -> None:
         """按行差量平移书签，避免大段插入或删除后书签全部失效。"""
         previous = self._block_counts.get(editor)
@@ -372,9 +400,22 @@ class EditorController(QObject):
                 adjusted.append(Bookmark(bookmark.line + delta, bookmark.note))
             elif bookmark.line > changed_line + removed_lines:
                 adjusted.append(Bookmark(bookmark.line + delta, bookmark.note))
-        document.bookmarks = adjusted
+
+        # 平移后可能落到同一行，按行号去重，避免触发数据库唯一约束。
+        unique: list[Bookmark] = []
+        seen: set[int] = set()
+        for bookmark in adjusted:
+            if bookmark.line in seen:
+                continue
+            seen.add(bookmark.line)
+            unique.append(bookmark)
+
+        if unique == document.bookmarks:
+            return
+        document.bookmarks = unique
         if editor is self.area.current_editor():
             self.bookmark_panel.set_bookmarks(document.bookmarks)
+        self._mark_bookmarks_dirty(editor)
 
     def _ask_save_path(self, document: Document) -> bool:
         suggested = str(Path(self._last_dir) / "未命名.txt")
