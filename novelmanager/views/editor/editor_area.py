@@ -1,10 +1,131 @@
 """编辑器区域：标签栏 + 阅读区，负责新建、切换与标签状态显示。"""
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QStackedWidget, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QStackedWidget,
+    QTabBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from novelmanager.models.document import Document
 from novelmanager.views.editor.editor_widget import EditorWidget
+from novelmanager.views.theme import METRICS, colors_for_palette
+
+
+class _TabCloseButton(QAbstractButton):
+    """自绘的标签关闭按钮：默认细叉，悬停加深并出现极淡圆底。
+
+    macOS 原生按钮是系统样式的红色小圆叉，配色不受主题控制、还会画到标签矩形外，
+    所以这里完全自绘，颜色只从主题 token 取。
+    """
+
+    def __init__(self, tab_bar: QTabBar) -> None:
+        super().__init__(tab_bar)
+        self._tab_bar = tab_bar
+        # 槽位比点击盒宽，右侧多出来的部分是标签与叉之间的内边距。
+        self.setFixedSize(METRICS.tab_close_slot, METRICS.tab_close_box)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("关闭标签")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # 切换外观后调色板会变，颜色在 paintEvent 里按新 token 重取，重绘即可。
+        if event.type() == QEvent.Type.PaletteChange:
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        colors = colors_for_palette(self.palette())
+        selected = self._tab_index() == self._tab_bar.currentIndex()
+        hovering = self.underMouse() or self.isDown()
+        box = QRectF(0, 0, METRICS.tab_close_box, self.height())
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if hovering:
+            painter.setPen(Qt.PenStyle.NoPen)
+            # 正文色叠极低透明度当圆底：悬停底、选中底上都看得见，又不抢眼。
+            fill = QColor(colors.text)
+            fill.setAlpha(44 if self.isDown() else 20)
+            painter.setBrush(fill)
+            painter.drawEllipse(box)
+
+        # 选中标签用正文色、未选中用次要色，悬停统一加深；始终避开红色这类警示色。
+        color = QColor(colors.text if (selected or hovering) else colors.secondary)
+        color.setAlpha(255 if hovering else (170 if selected else 200))
+        pen = QPen(color, 1.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+
+        inset = (METRICS.tab_close_box - METRICS.tab_close_icon) / 2
+        icon = QRectF(
+            inset,
+            (self.height() - METRICS.tab_close_icon) / 2,
+            METRICS.tab_close_icon,
+            METRICS.tab_close_icon,
+        )
+        # 图标下移半像素，让叉的视觉重心与标签文字基线齐平。
+        icon.translate(0, 0.5)
+        painter.drawLine(icon.topLeft(), icon.bottomRight())
+        painter.drawLine(icon.topRight(), icon.bottomLeft())
+
+    def _tab_index(self) -> int:
+        for index in range(self._tab_bar.count()):
+            if self._tab_bar.tabButton(index, QTabBar.ButtonPosition.RightSide) is self:
+                return index
+        return -1
+
+
+class EditorTabBar(QTabBar):
+    """标签栏：把平台原生关闭按钮换成自绘按钮，并只在悬停或选中时显示。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._hovered = -1
+        self.setMouseTracking(True)
+        self.currentChanged.connect(self._on_current_changed)
+
+    def tabInserted(self, index: int) -> None:
+        super().tabInserted(index)
+        # 父类会按平台样式创建原生按钮，这里立即换掉；槽位仍由 QTabBar 排在右侧。
+        button = _TabCloseButton(self)
+        button.clicked.connect(
+            lambda _checked=False, target=button: self._emit_close(target)
+        )
+        self.setTabButton(index, QTabBar.ButtonPosition.RightSide, button)
+        self._update_close_buttons()
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.MouseMove:
+            index = self.tabAt(event.position().toPoint())
+            if index != self._hovered:
+                self._hovered = index
+                self._update_close_buttons()
+        elif event.type() == QEvent.Type.Leave:
+            self._hovered = -1
+            self._update_close_buttons()
+        return super().event(event)
+
+    def _on_current_changed(self, _index: int) -> None:
+        self._update_close_buttons()
+
+    def _update_close_buttons(self) -> None:
+        # 只改可见性：按钮的槽位始终保留，标签宽度不会随鼠标进出而跳动。
+        current = self.currentIndex()
+        for index in range(self.count()):
+            button = self.tabButton(index, QTabBar.ButtonPosition.RightSide)
+            if button is not None:
+                button.setVisible(index == current or index == self._hovered)
+
+    def _emit_close(self, button: QAbstractButton) -> None:
+        for index in range(self.count()):
+            if self.tabButton(index, QTabBar.ButtonPosition.RightSide) is button:
+                self.tabCloseRequested.emit(index)
+                return
+
 
 
 class EditorArea(QWidget):
@@ -23,7 +144,7 @@ class EditorArea(QWidget):
         self._titles: dict[EditorWidget, str] = {}
         self._editors: list[EditorWidget] = []
 
-        self.tab_bar = QTabBar(self)
+        self.tab_bar = EditorTabBar(self)
         self.tab_bar.setObjectName("editorTabs")
         # 不用 documentMode：macOS 下它会让标签栏底座按系统外观原生绘制，
         # 切换应用主题时不会跟随，浅色主题里会留下一条深色底。

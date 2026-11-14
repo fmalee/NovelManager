@@ -60,6 +60,10 @@ class Metrics:
     row_height: int = 30
     bookmark_row_height: int = 40
     bookmark_min_height: int = 140
+    # 标签关闭按钮：槽位宽度含与标签右边缘的内边距，图标画在槽位左侧的方形点击区内。
+    tab_close_slot: int = 26
+    tab_close_box: int = 20
+    tab_close_icon: int = 13
     panel_padding: int = 12
     library_width: int = 320
     palette_width: int = 620
