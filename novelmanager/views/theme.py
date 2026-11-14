@@ -201,7 +201,7 @@ QMainWindow::separator { background: $border; width: 1px; height: 1px; }
 QDockWidget { background: $window; }
 QTabWidget::pane { border: none; background: $panel; }
 QTabWidget::tab-bar { left: $gap_s; }
-QTabBar { background: transparent; }
+QTabBar { background: $window; }
 QTabBar::tab {
     background: transparent;
     color: $secondary;

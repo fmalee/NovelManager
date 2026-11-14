@@ -25,7 +25,8 @@ class EditorArea(QWidget):
 
         self.tab_bar = QTabBar(self)
         self.tab_bar.setObjectName("editorTabs")
-        self.tab_bar.setDocumentMode(True)
+        # 不用 documentMode：macOS 下它会让标签栏底座按系统外观原生绘制，
+        # 切换应用主题时不会跟随，浅色主题里会留下一条深色底。
         self.tab_bar.setMovable(True)
         self.tab_bar.setTabsClosable(True)
         self.tab_bar.setElideMode(Qt.TextElideMode.ElideRight)

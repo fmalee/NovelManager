@@ -120,7 +120,7 @@ class MainWindow(QMainWindow):
         self.following_panel = BookListPanel("追更", "没有带「追更」标签的书", self)
 
         self.library_tabs = QTabWidget(self)
-        self.library_tabs.setDocumentMode(True)
+        # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。
         self.library_tabs.addTab(self.shelf_panel, "书架")
         self.library_tabs.addTab(self.history_panel, "历史")
         self.library_tabs.addTab(self.following_panel, "追更")
