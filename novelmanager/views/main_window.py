@@ -19,6 +19,7 @@ from novelmanager.views.editor.find_replace_bar import FindReplaceBar
 from novelmanager.views.editor.metadata_bar import MetadataBar
 from novelmanager.views.library.book_list_panel import BookListPanel
 from novelmanager.views.library.shelf_panel import ShelfPanel
+from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
 
@@ -33,6 +34,7 @@ class MainWindow(QMainWindow):
     close_current_requested = Signal()
     close_others_requested = Signal()
     close_all_requested = Signal()
+    command_palette_requested = Signal()
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -43,6 +45,7 @@ class MainWindow(QMainWindow):
         self.metadata_bar = MetadataBar(self)
         self.find_bar = FindReplaceBar(search_rules, self)
         self.find_bar.hide()
+        self.command_palette = CommandPalette(self)
 
         central = QWidget(self)
         layout = QVBoxLayout(central)
@@ -121,6 +124,14 @@ class MainWindow(QMainWindow):
         self.open_action.setShortcut(QKeySequence.StandardKey.Open)
         self.open_action.triggered.connect(lambda: self.open_requested.emit())
         file_menu.addAction(self.open_action)
+
+        # Qt 的 Ctrl 在 macOS 上映射为 Command，两个平台都符合习惯。
+        self.quick_open_action = QAction("快速打开…", self)
+        self.quick_open_action.setShortcut(QKeySequence("Ctrl+P"))
+        self.quick_open_action.triggered.connect(
+            lambda: self.command_palette_requested.emit()
+        )
+        file_menu.addAction(self.quick_open_action)
 
         self.shelf_open_action = QAction("打开书架目录…", self)
         self.shelf_open_action.triggered.connect(

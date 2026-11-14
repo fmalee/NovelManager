@@ -2,6 +2,7 @@
 
 from novelmanager.controllers.editor_controller import EditorController
 from novelmanager.controllers.library_controller import LibraryController
+from novelmanager.controllers.palette_controller import PaletteController
 from novelmanager.services.tidy_rules import SEARCH_RULES
 from novelmanager.views.main_window import MainWindow
 
@@ -15,6 +16,9 @@ class MainController:
         )
         self.editor_controller.library_changed.connect(
             self.library_controller.refresh_lists
+        )
+        self.palette_controller = PaletteController(
+            self.window, self.editor_controller.open_path
         )
         if not self.editor_controller.restore_session():
             self.editor_controller.new_tab()

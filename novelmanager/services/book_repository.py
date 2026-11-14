@@ -184,6 +184,18 @@ def list_following() -> list[Book]:
     return [_row_to_book(row) for row in rows]
 
 
+def list_all_books() -> list[Book]:
+    """快速检索用的全量书目快照，最近读过的排在前面。"""
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM books
+            ORDER BY (last_read_at IS NULL), last_read_at DESC, title
+            """
+        ).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
 def _row_to_book(row) -> Book:
     return Book(
         book_id=int(row["id"]),
