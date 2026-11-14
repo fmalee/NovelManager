@@ -37,6 +37,7 @@ NovelManager/
 │   ├── models/                  # 纯数据与 Qt item model，不含 IO 与业务
 │   │   ├── book.py              # 小说元数据（名称/作者/标签/评分/字数/进度）
 │   │   ├── document.py          # 编辑文档状态（来源路径、编码）
+│   │   ├── search_rule.py       # 搜索／整理规则定义（标签、正则、替换）
 │   │   ├── chapter.py           # 章节条目（标题、行号）
 │   │   ├── bookmark.py          # 书签（行号、备注）
 │   │   ├── session.py           # 标签会话与未保存草稿
@@ -50,6 +51,7 @@ NovelManager/
 │   │   ├── chapter_parser.py    # 章节提取
 │   │   ├── tidy.py              # 一键整理流程
 │   │   ├── tidy_rules.py        # 可追加的正则整理规则与内置搜索正则
+│   │   ├── search.py            # 正则编译、查找下一个／上一个与全部替换
 │   │   ├── settings_store.py    # 应用设置（最后保存目录、窗口布局）
 │   │   └── session_store.py     # 会话与阅读进度持久化
 │   ├── controllers/             # 交互编排：连接视图与服务

@@ -1,24 +1,37 @@
-"""主窗口：承载编辑器区域与文件菜单。"""
+"""主窗口：承载编辑器区域、查找替换面板与菜单。"""
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QMainWindow
+from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
 
 from novelmanager.constants import APP_DISPLAY_NAME
+from novelmanager.models.search_rule import SearchRule
 from novelmanager.views.editor.editor_area import EditorArea
+from novelmanager.views.editor.find_replace_bar import FindReplaceBar
 
 
 class MainWindow(QMainWindow):
     open_requested = Signal()
     save_requested = Signal()
+    find_requested = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
         self.setWindowTitle(APP_DISPLAY_NAME)
         self.resize(1100, 760)
 
         self.editor_area = EditorArea(self)
-        self.setCentralWidget(self.editor_area)
+        self.find_bar = FindReplaceBar(search_rules, self)
+        self.find_bar.hide()
+
+        central = QWidget(self)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.editor_area, 1)
+        layout.addWidget(self.find_bar)
+        self.setCentralWidget(central)
+
         self._build_menu()
 
     def _build_menu(self) -> None:
@@ -33,3 +46,10 @@ class MainWindow(QMainWindow):
         self.save_action.setShortcut(QKeySequence.StandardKey.Save)
         self.save_action.triggered.connect(lambda: self.save_requested.emit())
         file_menu.addAction(self.save_action)
+
+        edit_menu = self.menuBar().addMenu("编辑")
+
+        self.find_action = QAction("查找替换…", self)
+        self.find_action.setShortcut(QKeySequence.StandardKey.Find)
+        self.find_action.triggered.connect(lambda: self.find_requested.emit())
+        edit_menu.addAction(self.find_action)

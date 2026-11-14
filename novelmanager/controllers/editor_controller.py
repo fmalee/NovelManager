@@ -1,13 +1,15 @@
-"""编辑器交互：打开、异步加载与保存文本文件。"""
+"""编辑器交互：文件读写、查找替换与编辑器状态编排。"""
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, QThread, Signal
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from novelmanager.constants import WORK_ENCODING
 from novelmanager.models.document import Document
-from novelmanager.services import text_codec
+from novelmanager.services import search, text_codec
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
@@ -36,6 +38,7 @@ class EditorController(QObject):
         super().__init__(parent)
         self.window = window
         self.area = window.editor_area
+        self.find_bar = window.find_bar
         self._last_dir = (
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
             or str(Path.home())
@@ -43,6 +46,14 @@ class EditorController(QObject):
 
         window.open_requested.connect(self.open_file_dialog)
         window.save_requested.connect(self.save_current)
+        window.find_requested.connect(self.show_find_bar)
+
+        self.find_bar.find_next_requested.connect(self.find_next)
+        self.find_bar.find_previous_requested.connect(self.find_previous)
+        self.find_bar.replace_all_requested.connect(self.replace_all)
+        self.find_bar.pattern_changed.connect(lambda _text: self._apply_search_highlight())
+        self.find_bar.closed.connect(self.close_find_bar)
+        self.area.currentChanged.connect(lambda _index: self._apply_search_highlight())
 
     def new_tab(self) -> EditorWidget:
         return self.area.new_tab()
@@ -76,6 +87,95 @@ class EditorController(QObject):
         if document.path is None and not self._ask_save_path(document):
             return
         self._write(editor)
+
+    def show_find_bar(self) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+        cursor = editor.textCursor()
+        if cursor.hasSelection():
+            selected = cursor.selectedText().replace("\u2029", "\n")
+            self.find_bar.set_find_text(selected)
+        self.find_bar.show()
+        self.find_bar.focus_find()
+        self._apply_search_highlight()
+
+    def close_find_bar(self) -> None:
+        self.find_bar.hide()
+        for index in range(self.area.count()):
+            widget = self.area.widget(index)
+            if isinstance(widget, EditorWidget):
+                widget.clear_search_highlight()
+
+    def find_next(self) -> None:
+        self._find(forward=True)
+
+    def find_previous(self) -> None:
+        self._find(forward=False)
+
+    def replace_all(self) -> None:
+        editor = self.area.current_editor()
+        pattern = self.find_bar.find_text()
+        if editor is None or not pattern:
+            return
+
+        try:
+            new_text, count = search.replace_all(
+                editor.toPlainText(),
+                pattern,
+                self.find_bar.replace_text(),
+                self.find_bar.use_regex(),
+            )
+        except re.error as exc:
+            self.window.statusBar().showMessage(f"正则表达式无效：{exc}", 5000)
+            return
+        if count == 0:
+            self.window.statusBar().showMessage("未找到匹配", 3000)
+            return
+
+        editor.load_text(new_text)
+        editor.document().setModified(True)
+        self._apply_search_highlight()
+        self.window.statusBar().showMessage(f"已替换 {count} 处", 5000)
+
+    def _find(self, forward: bool) -> None:
+        editor = self.area.current_editor()
+        pattern = self.find_bar.find_text()
+        if editor is None or not pattern:
+            return
+
+        text = editor.toPlainText()
+        cursor = editor.textCursor()
+        try:
+            if forward:
+                span = search.find_next(
+                    text, pattern, self.find_bar.use_regex(), cursor.selectionEnd()
+                )
+            else:
+                span = search.find_previous(
+                    text, pattern, self.find_bar.use_regex(), cursor.selectionStart()
+                )
+        except re.error as exc:
+            self.window.statusBar().showMessage(f"正则表达式无效：{exc}", 5000)
+            return
+        if span is None:
+            self.window.statusBar().showMessage("未找到匹配", 3000)
+            return
+
+        target = QTextCursor(editor.document())
+        target.setPosition(span[0])
+        target.setPosition(span[1], QTextCursor.MoveMode.KeepAnchor)
+        editor.setTextCursor(target)
+        editor.centerCursor()
+
+    def _apply_search_highlight(self) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+        if not self.find_bar.isVisible():
+            editor.clear_search_highlight()
+            return
+        editor.set_search_pattern(self.find_bar.find_text(), self.find_bar.use_regex())
 
     def _ask_save_path(self, document: Document) -> bool:
         suggested = str(Path(self._last_dir) / "未命名.txt")
