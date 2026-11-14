@@ -53,6 +53,7 @@ class LibraryController(QObject):
         self.tabs = window.library_tabs
         self.history_panel = window.history_panel
         self.following_panel = window.following_panel
+        self.tag_panel = window.tag_panel
         self._open_book = open_book
         root = settings_store.library_root()
         # 统一解析符号链接，保证与 book_key 记录、视图分组使用同一条路径。
@@ -68,6 +69,11 @@ class LibraryController(QObject):
             panel.book_activated.connect(self._open_book)
             panel.refresh_requested.connect(self.refresh_lists)
             panel.rating_changed.connect(self.set_rating)
+
+        self.tag_panel.book_activated.connect(self._open_book)
+        self.tag_panel.refresh_requested.connect(self._on_tag_refresh)
+        self.tag_panel.rating_changed.connect(self.set_rating)
+        self.tag_panel.tag_selected.connect(self.show_tag_books)
         # 切到历史／追更时再读库，保证刚打开过的书和最新标签能及时出现。
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
@@ -146,6 +152,29 @@ class LibraryController(QObject):
     def refresh_lists(self) -> None:
         self.reload_history()
         self.reload_following()
+        self.reload_tags()
+        tag = self.tag_panel.current_tag()
+        if tag is not None:
+            self.show_tag_books(tag)
+
+    def reload_tags(self) -> int:
+        """标签与数量直接来自数据库；打开新书后标签可能变化，随列表一起刷新。"""
+        counts = book_repository.list_tag_counts()
+        self.tag_panel.set_tags(counts)
+        return len(counts)
+
+    def show_tag_books(self, tag: str) -> int:
+        books = book_repository.list_books_by_tag(tag)
+        self.tag_panel.show_tag(tag, self._entries(books))
+        return len(books)
+
+    def _on_tag_refresh(self) -> None:
+        # 标签页里的刷新只更新当前所见：标签列表或某个标签下的书。
+        tag = self.tag_panel.current_tag()
+        if tag is None:
+            self.reload_tags()
+        else:
+            self.show_tag_books(tag)
 
     def reload_history(self) -> int:
         """历史按最近阅读时间倒序，由数据库排序，不扫盘。"""
@@ -164,6 +193,11 @@ class LibraryController(QObject):
             self.reload_history()
         elif widget is self.following_panel:
             self.reload_following()
+        elif widget is self.tag_panel:
+            self.reload_tags()
+            tag = self.tag_panel.current_tag()
+            if tag is not None:
+                self.show_tag_books(tag)
 
     @staticmethod
     def _entries(books) -> list[ShelfEntry]:
@@ -178,7 +212,12 @@ class LibraryController(QObject):
     def set_rating(self, book_id: int, rating: int) -> None:
         book_repository.set_rating(book_id, rating)
         # 同一本书可能同时出现在书架与两个列表里，逐处更新显示。
-        for panel in (self.panel, self.history_panel, self.following_panel):
+        for panel in (
+            self.panel,
+            self.history_panel,
+            self.following_panel,
+            self.tag_panel,
+        ):
             panel.set_rating_display(book_id, rating)
 
     def _on_scan_progress(self, count: int) -> None:

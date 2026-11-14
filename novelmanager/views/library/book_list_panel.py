@@ -78,7 +78,12 @@ class BookListPanel(QWidget):
     book_activated = Signal(object)
     rating_changed = Signal(int, int)
 
-    def __init__(self, empty_text: str, parent=None) -> None:
+    def __init__(
+        self,
+        empty_text: str,
+        parent=None,
+        header: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._items_by_book_id: dict[int, QTreeWidgetItem] = {}
         self._empty_text = empty_text
@@ -109,6 +114,9 @@ class BookListPanel(QWidget):
             METRICS.panel_padding,
         )
         layout.setSpacing(METRICS.gap_s)
+        if header is not None:
+            # 标签页需要在列表上方放一条返回标签列表的导航行。
+            layout.addWidget(header)
         layout.addWidget(self.tree, 1)
         layout.addLayout(status_row)
 

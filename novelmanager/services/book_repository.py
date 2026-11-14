@@ -196,6 +196,32 @@ def list_all_books() -> list[Book]:
     return [_row_to_book(row) for row in rows]
 
 
+def list_tag_counts() -> list[tuple[str, int]]:
+    """统计库中出现过的标签与书目数量：数量多的在前，同数量按名称排。"""
+    with _connection() as conn:
+        rows = conn.execute("SELECT tags FROM books").fetchall()
+    counts: dict[str, int] = {}
+    for row in rows:
+        for tag in row["tags"].split(" "):
+            if tag:
+                counts[tag] = counts.get(tag, 0) + 1
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
+
+def list_books_by_tag(tag: str) -> list[Book]:
+    """按单个标签精确匹配；库里标签以空格分隔，匹配方式与追更一致。"""
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM books
+            WHERE instr(' ' || tags || ' ', ?) > 0
+            ORDER BY (last_read_at IS NULL), last_read_at DESC, title
+            """,
+            (f" {tag} ",),
+        ).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
 def _row_to_book(row) -> Book:
     return Book(
         book_id=int(row["id"]),

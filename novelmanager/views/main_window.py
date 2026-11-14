@@ -21,6 +21,7 @@ from novelmanager.views.editor.find_replace_bar import FindReplaceBar
 from novelmanager.views.editor.metadata_bar import MetadataBar
 from novelmanager.views.library.book_list_panel import BookListPanel
 from novelmanager.views.library.shelf_panel import ShelfPanel
+from novelmanager.views.library.tag_panel import TagPanel
 from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
@@ -120,12 +121,14 @@ class MainWindow(QMainWindow):
         self.shelf_panel = ShelfPanel(self)
         self.history_panel = BookListPanel("还没有阅读记录", self)
         self.following_panel = BookListPanel("没有带「追更」标签的书", self)
+        self.tag_panel = TagPanel(self)
 
         self.library_tabs = QTabWidget(self)
         # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。
         self.library_tabs.addTab(self.shelf_panel, "书架")
         self.library_tabs.addTab(self.history_panel, "历史")
         self.library_tabs.addTab(self.following_panel, "追更")
+        self.library_tabs.addTab(self.tag_panel, "标签")
 
         self.shelf = QDockWidget("书库", self)
         self.shelf.setObjectName("shelf")
