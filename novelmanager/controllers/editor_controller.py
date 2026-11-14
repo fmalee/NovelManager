@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from novelmanager.constants import WORK_ENCODING
 from novelmanager.models.document import Document
-from novelmanager.services import search, text_codec
+from novelmanager.services import search, text_codec, tidy
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
@@ -33,6 +33,25 @@ class _LoadThread(QThread):
         self.loaded.emit(result.text, result.encoding)
 
 
+class _TidyThread(QThread):
+    """在后台整理文本，避免大文件正则处理冻结界面。"""
+
+    finished_text = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, text: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._text = text
+
+    def run(self) -> None:
+        try:
+            result = tidy.tidy_text(self._text)
+        except Exception as exc:  # 线程内异常无法向调用方抛出，转成信号提示。
+            self.failed.emit(f"整理失败：{exc}")
+            return
+        self.finished_text.emit(result)
+
+
 class EditorController(QObject):
     def __init__(self, window: MainWindow, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -47,6 +66,7 @@ class EditorController(QObject):
         window.open_requested.connect(self.open_file_dialog)
         window.save_requested.connect(self.save_current)
         window.find_requested.connect(self.show_find_bar)
+        window.tidy_requested.connect(self.tidy_current)
 
         self.find_bar.find_next_requested.connect(self.find_next)
         self.find_bar.find_previous_requested.connect(self.find_previous)
@@ -176,6 +196,47 @@ class EditorController(QObject):
             editor.clear_search_highlight()
             return
         editor.set_search_pattern(self.find_bar.find_text(), self.find_bar.use_regex())
+
+    def tidy_current(self) -> None:
+        editor = self.area.current_editor()
+        if editor is None:
+            return
+        text = editor.toPlainText()
+        if not text:
+            self.window.statusBar().showMessage("当前文档为空，无需整理", 3000)
+            return
+
+        self.window.tidy_action.setEnabled(False)
+        self.window.statusBar().showMessage("正在整理…")
+        thread = _TidyThread(text, self)
+        thread.finished_text.connect(
+            lambda new_text: self._on_tidy_finished(editor, text, new_text)
+        )
+        thread.failed.connect(self._on_tidy_failed)
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def _on_tidy_finished(self, editor: EditorWidget, original: str, new_text: str) -> None:
+        self.window.tidy_action.setEnabled(True)
+        if self.area.indexOf(editor) < 0:
+            self.window.statusBar().showMessage("文档已关闭，整理结果未应用", 5000)
+            return
+        if editor.toPlainText() != original:
+            self.window.statusBar().showMessage("整理期间文本已修改，结果未应用", 5000)
+            return
+
+        editor.document_state.encoding = WORK_ENCODING
+        if new_text == original:
+            self.window.statusBar().showMessage("文本无需整理", 3000)
+            return
+
+        editor.replace_text_undoable(new_text)
+        self._apply_search_highlight()
+        self.window.statusBar().showMessage("已整理完成，可用撤销恢复", 5000)
+
+    def _on_tidy_failed(self, message: str) -> None:
+        self.window.tidy_action.setEnabled(True)
+        self.window.statusBar().showMessage(message, 5000)
 
     def _ask_save_path(self, document: Document) -> bool:
         suggested = str(Path(self._last_dir) / "未命名.txt")

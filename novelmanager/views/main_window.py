@@ -14,6 +14,7 @@ class MainWindow(QMainWindow):
     open_requested = Signal()
     save_requested = Signal()
     find_requested = Signal()
+    tidy_requested = Signal()
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -53,3 +54,7 @@ class MainWindow(QMainWindow):
         self.find_action.setShortcut(QKeySequence.StandardKey.Find)
         self.find_action.triggered.connect(lambda: self.find_requested.emit())
         edit_menu.addAction(self.find_action)
+
+        self.tidy_action = QAction("一键整理", self)
+        self.tidy_action.triggered.connect(lambda: self.tidy_requested.emit())
+        edit_menu.addAction(self.tidy_action)

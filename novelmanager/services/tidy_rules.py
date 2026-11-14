@@ -41,7 +41,8 @@ DIALOGUE = SearchRule(
 )
 
 # 一键整理按此顺序执行正则替换；新增整理规则直接追加到末尾。
-TIDY_RULES = (BLANK_LINES, MULTIPLE_SPACES, ILLEGAL_CHARS)
+# 制表符与半角空格已由整理流程的空白规范化步骤处理，这里不再重复。
+TIDY_RULES = (BLANK_LINES, ILLEGAL_CHARS)
 
 # 搜索面板可套用的常用正则，与整理规则引用同一批定义。
 SEARCH_RULES = (EXTRACT_CHAPTERS, BLANK_LINES, MULTIPLE_SPACES, ILLEGAL_CHARS, DIALOGUE)

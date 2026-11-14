@@ -39,6 +39,16 @@ class EditorWidget(QPlainTextEdit):
             self.setUpdatesEnabled(True)
         self.moveCursor(QTextCursor.MoveOperation.Start)
 
+    def replace_text_undoable(self, text: str) -> None:
+        """整体替换文本，同时保留撤销记录。"""
+        cursor = QTextCursor(self.document())
+        cursor.beginEditBlock()
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.insertText(text)
+        cursor.endEditBlock()
+        self.document().setModified(True)
+        self.moveCursor(QTextCursor.MoveOperation.Start)
+
     def set_search_pattern(self, pattern: str, use_regex: bool) -> None:
         if not pattern:
             self.clear_search_highlight()
