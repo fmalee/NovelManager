@@ -1,6 +1,7 @@
 """书籍记录同步：打开或保存文本后，以文本内容回写元数据。"""
 
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from novelmanager.models.book import Book
@@ -142,6 +143,47 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+# 追更标签在库里以空格分隔存放；前后补空格后匹配，避免「追更中」被误判。
+_FOLLOWING_TAG = "追更"
+
+
+def mark_read(book_id: int) -> str:
+    """记录最近阅读时间并返回写入值；时间统一存本地时间、精确到秒。"""
+    stamp = datetime.now().isoformat(sep=" ", timespec="seconds")
+    with _connection() as conn:
+        conn.execute(
+            "UPDATE books SET last_read_at = ? WHERE id = ?", (stamp, book_id)
+        )
+    return stamp
+
+
+def list_history() -> list[Book]:
+    """有阅读记录的书，按最近阅读时间倒序。"""
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM books
+            WHERE last_read_at IS NOT NULL AND last_read_at != ''
+            ORDER BY last_read_at DESC, id DESC
+            """
+        ).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
+def list_following() -> list[Book]:
+    """标签中包含「追更」的书，按最近阅读时间倒序、未读的排后面。"""
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM books
+            WHERE instr(' ' || tags || ' ', ?) > 0
+            ORDER BY (last_read_at IS NULL), last_read_at DESC, title
+            """,
+            (f" {_FOLLOWING_TAG} ",),
+        ).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
 def _row_to_book(row) -> Book:
     return Book(
         book_id=int(row["id"]),
@@ -153,4 +195,5 @@ def _row_to_book(row) -> Book:
         rating=int(row["rating"]),
         word_count=int(row["word_count"]),
         progress_line=int(row["progress_line"]),
+        last_read_at=row["last_read_at"],
     )

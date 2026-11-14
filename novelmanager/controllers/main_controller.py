@@ -13,6 +13,9 @@ class MainController:
         self.library_controller = LibraryController(
             self.window, self.editor_controller.open_path
         )
+        self.editor_controller.library_changed.connect(
+            self.library_controller.refresh_lists
+        )
         if not self.editor_controller.restore_session():
             self.editor_controller.new_tab()
 

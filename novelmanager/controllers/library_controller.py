@@ -1,4 +1,4 @@
-"""书架交互：选择根目录、后台扫描入库、评分与打开书籍。"""
+"""书库交互：书架扫描入库、历史／追更列表、评分与打开书籍。"""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -50,6 +50,9 @@ class LibraryController(QObject):
         super().__init__(window)
         self.window = window
         self.panel = window.shelf_panel
+        self.tabs = window.library_tabs
+        self.history_panel = window.history_panel
+        self.following_panel = window.following_panel
         self._open_book = open_book
         root = settings_store.library_root()
         # 统一解析符号链接，保证与 book_key 记录、视图分组使用同一条路径。
@@ -62,10 +65,18 @@ class LibraryController(QObject):
         self.panel.rating_changed.connect(self.set_rating)
         window.shelf_open_requested.connect(self.choose_root)
 
+        for panel in (self.history_panel, self.following_panel):
+            panel.book_activated.connect(self._open_book)
+            panel.refresh_requested.connect(self.refresh_lists)
+            panel.rating_changed.connect(self.set_rating)
+        # 切到历史／追更时再读库，保证刚打开过的书和最新标签能及时出现。
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.stop_scan)
 
+        self.refresh_lists()
         self._restore_root()
 
     def _restore_root(self) -> None:
@@ -129,18 +140,47 @@ class LibraryController(QObject):
             self.panel.set_books(None, [])
             return 0
         books = book_repository.list_books_under(root)
-        entries = [
+        entries = self._entries(books)
+        self.panel.set_books(root, entries)
+        return len(entries)
+
+    def refresh_lists(self) -> None:
+        self.reload_history()
+        self.reload_following()
+
+    def reload_history(self) -> int:
+        """历史按最近阅读时间倒序，由数据库排序，不扫盘。"""
+        books = book_repository.list_history()
+        self.history_panel.set_books(self._entries(books))
+        return len(books)
+
+    def reload_following(self) -> int:
+        books = book_repository.list_following()
+        self.following_panel.set_books(self._entries(books))
+        return len(books)
+
+    def _on_tab_changed(self, index: int) -> None:
+        widget = self.tabs.widget(index)
+        if widget is self.history_panel:
+            self.reload_history()
+        elif widget is self.following_panel:
+            self.reload_following()
+
+    @staticmethod
+    def _entries(books) -> list[ShelfEntry]:
+        return [
             ShelfEntry(
                 book=book,
                 path=path_from_identity(book.filename, book.relative_path),
             )
             for book in books
         ]
-        self.panel.set_books(root, entries)
-        return len(entries)
 
     def set_rating(self, book_id: int, rating: int) -> None:
         book_repository.set_rating(book_id, rating)
+        # 同一本书可能同时出现在书架与两个列表里，逐处更新显示。
+        for panel in (self.panel, self.history_panel, self.following_panel):
+            panel.set_rating_display(book_id, rating)
 
     def _on_scan_progress(self, count: int) -> None:
         if self.sender() is not self._scan_thread:
@@ -152,6 +192,7 @@ class LibraryController(QObject):
             return
         self.panel.set_busy(False)
         total = self.reload()
+        self.refresh_lists()
         self.window.statusBar().showMessage(
             f"扫描完成：入库 {count} 本，书架共 {total} 本", 6000
         )

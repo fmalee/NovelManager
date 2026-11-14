@@ -16,3 +16,5 @@ class Book:
     rating: int = 0
     word_count: int = 0
     progress_line: int = 0
+    # 最近阅读时间（本地时间，秒级）；None 表示从未打开过。
+    last_read_at: str | None = None

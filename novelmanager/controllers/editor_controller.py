@@ -35,6 +35,9 @@ from novelmanager.views.dialogs.close_confirm import ask_close_unsaved
 from novelmanager.views.editor.editor_widget import EditorWidget
 from novelmanager.views.main_window import MainWindow
 
+# 阅读时间只需分钟级精度：用较长防抖合并连续翻页，避免每移动一次光标就写库。
+_READ_STAMP_DELAY_MS = 60_000
+
 
 class _LoadThread(QThread):
     """在后台读取并解码文件，避免几十 MB 的文本阻塞界面。"""
@@ -88,6 +91,9 @@ class _ChapterThread(QThread):
 
 
 class EditorController(QObject):
+    # 书籍记录（最近阅读时间、元数据、评分）变化后通知书库列表刷新。
+    library_changed = Signal()
+
     def __init__(self, window: MainWindow, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.window = window
@@ -113,9 +119,15 @@ class EditorController(QObject):
         self._progress_timer.setSingleShot(True)
         self._progress_timer.setInterval(800)
         self._progress_timer.timeout.connect(self._flush_progress)
+        self._read_stamp_pending: set[EditorWidget] = set()
+        self._read_stamp_timer = QTimer(self)
+        self._read_stamp_timer.setSingleShot(True)
+        self._read_stamp_timer.setInterval(_READ_STAMP_DELAY_MS)
+        self._read_stamp_timer.timeout.connect(self._flush_read_stamps)
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._flush_bookmarks)
+            app.aboutToQuit.connect(self._flush_read_stamps)
             app.aboutToQuit.connect(self.persist_session)
         self._last_dir = (
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -143,6 +155,7 @@ class EditorController(QObject):
         self.area.currentChanged.connect(lambda _index: self._refresh_sidebar())
         self.area.currentChanged.connect(lambda _index: self._flush_bookmarks())
         self.area.currentChanged.connect(lambda _index: self._flush_progress())
+        self.area.currentChanged.connect(lambda _index: self._flush_read_stamps())
         self.area.currentChanged.connect(lambda _index: self._update_book_title())
         self.area.currentChanged.connect(lambda _index: self._refresh_metadata_bar())
 
@@ -206,6 +219,8 @@ class EditorController(QObject):
         if tab.row_id is not None:
             self._session_row_ids[editor] = tab.row_id
         self._sync_metadata(editor, editor.toPlainText())
+        if self._mark_book_read(editor):
+            self.library_changed.emit()
         document.bookmarks = [
             bookmark
             for bookmark in bookmark_repository.list_bookmarks(tab.path)
@@ -297,6 +312,25 @@ class EditorController(QObject):
                 continue
             session_store.update_progress(row_id, editor.document_state.progress_line)
 
+    def _mark_book_read(self, editor: EditorWidget) -> bool:
+        """写入最近阅读时间；未入库的文档没有 book_id，直接跳过。"""
+        book = editor.document_state.book
+        if book is None or book.book_id is None:
+            return False
+        book.last_read_at = book_repository.mark_read(book.book_id)
+        return True
+
+    def _flush_read_stamps(self) -> None:
+        self._read_stamp_timer.stop()
+        pending = list(self._read_stamp_pending)
+        self._read_stamp_pending.clear()
+        changed = False
+        for editor in pending:
+            if self._mark_book_read(editor):
+                changed = True
+        if changed:
+            self.library_changed.emit()
+
     def _on_cursor_moved(self, editor: EditorWidget) -> None:
         line = editor.textCursor().blockNumber() + 1
         document = editor.document_state
@@ -306,6 +340,10 @@ class EditorController(QObject):
         if editor in self._session_row_ids:
             self._progress_dirty.add(editor)
             self._progress_timer.start()
+        book = document.book
+        if book is not None and book.book_id is not None:
+            self._read_stamp_pending.add(editor)
+            self._read_stamp_timer.start()
 
     def open_file_dialog(self) -> None:
         path_str, _ = QFileDialog.getOpenFileName(
@@ -707,6 +745,7 @@ class EditorController(QObject):
             self._block_counts.pop(editor, None)
             self._dirty_bookmark_editors.discard(editor)
             self._progress_dirty.discard(editor)
+            self._read_stamp_pending.discard(editor)
             index = self.area.indexOf(editor)
             if index >= 0:
                 self.area.removeTab(index)
@@ -758,6 +797,7 @@ class EditorController(QObject):
         if editor is self.area.current_editor():
             self._update_book_title()
             self._refresh_metadata_bar()
+        self.library_changed.emit()
         self.window.statusBar().showMessage(f"已保存 {path.name}", 5000)
         return True
 
@@ -813,6 +853,7 @@ class EditorController(QObject):
         document.book = book_repository.sync_metadata(document.path, editor.toPlainText())
         self._refresh_metadata_bar()
         self._update_book_title()
+        self.library_changed.emit()
         labels = {"title": "书名", "author": "作者", "tags": "标签"}
         self.window.statusBar().showMessage(
             f"已更新{labels[field]}，保存后写入文件", 4000
@@ -829,6 +870,7 @@ class EditorController(QObject):
         book_repository.set_rating(book.book_id, rating)
         book.rating = min(max(0, rating), 5)
         self.metadata_bar.set_book(book)
+        self.library_changed.emit()
 
     def _on_loaded(self, path: Path, text: str, encoding: str) -> None:
         document = Document(path=path, encoding=encoding)
@@ -845,6 +887,8 @@ class EditorController(QObject):
         self._start_chapter_parse(editor)
         self._update_book_title()
         self._refresh_metadata_bar()
+        if self._mark_book_read(editor):
+            self.library_changed.emit()
         message = f"已打开 {path.name}（编码：{encoding.upper()}）"
         if document.book is not None:
             tags = " ".join(document.book.tags) or "无标签"

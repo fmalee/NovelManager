@@ -2,7 +2,14 @@
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QLabel,
+    QMainWindow,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from novelmanager.constants import APP_DISPLAY_NAME
 from novelmanager.models.book import Book
@@ -10,6 +17,7 @@ from novelmanager.models.search_rule import SearchRule
 from novelmanager.views.editor.editor_area import EditorArea
 from novelmanager.views.editor.find_replace_bar import FindReplaceBar
 from novelmanager.views.editor.metadata_bar import MetadataBar
+from novelmanager.views.library.book_list_panel import BookListPanel
 from novelmanager.views.library.shelf_panel import ShelfPanel
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
@@ -71,11 +79,21 @@ class MainWindow(QMainWindow):
         )
 
     def _build_shelf(self) -> None:
+        # 书架、历史、追更共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
         self.shelf_panel = ShelfPanel(self)
-        self.shelf = QDockWidget("书架", self)
+        self.history_panel = BookListPanel("历史", "还没有阅读记录", self)
+        self.following_panel = BookListPanel("追更", "没有带「追更」标签的书", self)
+
+        self.library_tabs = QTabWidget(self)
+        self.library_tabs.setDocumentMode(True)
+        self.library_tabs.addTab(self.shelf_panel, "书架")
+        self.library_tabs.addTab(self.history_panel, "历史")
+        self.library_tabs.addTab(self.following_panel, "追更")
+
+        self.shelf = QDockWidget("书库", self)
         self.shelf.setObjectName("shelf")
         self.shelf.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea)
-        self.shelf.setWidget(self.shelf_panel)
+        self.shelf.setWidget(self.library_tabs)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.shelf)
         self.resizeDocks([self.shelf], [320], Qt.Orientation.Horizontal)
 
@@ -152,7 +170,7 @@ class MainWindow(QMainWindow):
 
         view_menu = self.menuBar().addMenu("视图")
 
-        self.shelf_action = QAction("显示书架", self)
+        self.shelf_action = QAction("显示书库", self)
         self.shelf_action.setCheckable(True)
         self.shelf_action.setChecked(True)
         self.shelf_action.setShortcut(QKeySequence("Ctrl+Shift+B"))

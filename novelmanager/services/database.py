@@ -3,7 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 # 表结构按需求演进时只追加迁移语句，不修改既有建表语句。
 _SCHEMA = (
@@ -18,6 +18,7 @@ _SCHEMA = (
         rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
         word_count INTEGER NOT NULL DEFAULT 0,
         progress_line INTEGER NOT NULL DEFAULT 0,
+        last_read_at TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (filename, relative_path)
@@ -58,6 +59,15 @@ _SCHEMA = (
     """,
 )
 
+# 旧库缺少的新列在此增量补齐；建表语句只对新库生效。
+_COLUMN_MIGRATIONS = (
+    (
+        "books",
+        "last_read_at",
+        "ALTER TABLE books ADD COLUMN last_read_at TEXT",
+    ),
+)
+
 
 def connect(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
@@ -66,13 +76,24 @@ def connect(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """只为缺失的列执行 ALTER TABLE，已有新库重复启动时不做无谓写入。"""
+    for table, column, statement in _COLUMN_MIGRATIONS:
+        columns = {
+            row["name"] for row in conn.execute(f"PRAGMA table_info({table})")
+        }
+        if column not in columns:
+            conn.execute(statement)
+
+
 def initialize(db_path: Path) -> None:
-    """确保数据库文件与表结构存在；旧库通过 IF NOT EXISTS 增量补表。"""
+    """确保数据库文件与表结构存在；旧库通过 IF NOT EXISTS 与补列增量升级。"""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = connect(db_path)
     try:
         for statement in _SCHEMA:
             conn.execute(statement)
+        _ensure_columns(conn)
         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         conn.commit()
     finally:
