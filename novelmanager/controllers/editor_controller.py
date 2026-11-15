@@ -167,8 +167,8 @@ class EditorController(QObject):
         self._closing = False
         self._restoring = False
         self._progress_dirty: set[EditorWidget] = set()
-        # 恢复会话时待载入正文的标签队列：当前标签在最前，其余按原顺序排队。
-        self._restore_queue: list[tuple[EditorWidget, SessionTab]] = []
+        # 恢复会话时还没载入正文的标签：切到它时才读文件，避免后台标签占内存。
+        self._restore_pending: dict[EditorWidget, SessionTab] = {}
         self._restore_skipped = 0
         self._restore_created = 0
         self._locked = False
@@ -225,6 +225,7 @@ class EditorController(QObject):
         self.area.currentChanged.connect(lambda _index: self._flush_read_stamps())
         self.area.currentChanged.connect(lambda _index: self._update_book_title())
         self.area.currentChanged.connect(lambda _index: self._refresh_metadata_bar())
+        self.area.currentChanged.connect(lambda _index: self._load_pending_restore_tab())
 
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
@@ -243,29 +244,27 @@ class EditorController(QObject):
         """按上次顺序恢复标签；返回待恢复数量，0 表示没有可恢复会话。
 
         先把所有标签按会话一次性建出来（只带标题），界面一次成型，不再逐个弹出；
-        正文按队列载入，当前标签排在最前，其余在当前标签读完后再逐个补上。
+        正文只读当前标签，其余标签等用户切过去再读，省掉后台标签占用的内存。
         """
         state = session_store.load_session()
         if not state.tabs:
             return 0
         self._restoring = True
         self._restore_skipped = 0
-        active = min(max(state.active_index, 0), len(state.tabs) - 1)
-        self._restore_queue = []
         self._restore_created = 0
+        active = min(max(state.active_index, 0), len(state.tabs) - 1)
+        self._restore_pending = {}
         active_editor: EditorWidget | None = None
         for index, tab in enumerate(state.tabs):
             if tab.path is not None and tab.path.exists():
                 editor = self._create_restore_tab(tab)
-                if index == active:
-                    active_editor = editor
-                    # 当前标签的正文最先载入，其余按原顺序排队。
-                    self._restore_queue.insert(0, (editor, tab))
-                else:
-                    self._restore_queue.append((editor, tab))
-                continue
-            editor = self._restore_local(tab)
-            if index == active and editor is not None:
+                # 正文还没读进来，先登记为待载入；切到它时再触发读取。
+                self._restore_pending[editor] = tab
+            else:
+                editor = self._restore_local(tab)
+                if editor is None:
+                    continue
+            if index == active:
                 active_editor = editor
         if self.area.count() == 0:
             # 会话里的文件全部缺失且没有草稿：与空会话一样留一页空白。
@@ -277,11 +276,12 @@ class EditorController(QObject):
         self._refresh_sidebar()
         self._update_book_title()
         self._refresh_metadata_bar()
-        self._load_restore_next()
+        # 当前标签可能在建标签时就已经是当前页（不触发 currentChanged），这里显式开读。
+        self._load_pending_restore_tab()
         return len(state.tabs)
 
     def _create_restore_tab(self, tab: SessionTab) -> EditorWidget:
-        """文件标签先只建标题并置为载入态，正文等轮到自己再读。"""
+        """文件标签先只建标题并置为载入态，正文等切到它时再读。"""
         editor = self.area.new_tab(Document(path=tab.path))
         self._track_editor(editor)
         self._restore_created += 1
@@ -289,38 +289,40 @@ class EditorController(QObject):
             self.area.set_tab_title(editor, tab.title)
         if tab.row_id is not None:
             self._session_row_ids[editor] = tab.row_id
+        # 进度先按会话里的记录显示，载入完成后会按正文重新校正。
+        editor.document_state.progress_line = tab.progress_line
         editor.set_loading(True)
         return editor
 
-    def _load_restore_next(self) -> None:
-        """按队列逐个读取文件；当前标签读完、写完才轮到下一个。"""
-        while self._restore_queue:
-            editor, tab = self._restore_queue.pop(0)
-            if self.area.indexOf(editor) < 0:
-                # 恢复途中被关掉的标签，不再读它的正文。
-                continue
-            thread = _LoadThread(tab.path, self)
-            thread.loaded.connect(
-                lambda text, encoding, target=editor, item=tab: self._on_restore_loaded(
-                    target, item, text, encoding
-                )
-            )
-            thread.failed.connect(
-                lambda message, target=editor, item=tab: self._on_restore_failed(
-                    target, item, message
-                )
-            )
-            thread.finished.connect(thread.deleteLater)
-            thread.start()
+    def _load_pending_restore_tab(self) -> None:
+        """切到还没载入正文的标签时才读文件：恢复时其余标签按需加载。"""
+        editor = self.area.current_editor()
+        if editor is None:
             return
-        self._finish_restore()
+        tab = self._restore_pending.get(editor)
+        if tab is not None:
+            self._load_restore_tab(editor, tab)
+
+    def _load_restore_tab(self, editor: EditorWidget, tab: SessionTab) -> None:
+        """读取一个恢复标签的正文；读到后照常分片写入，与打开文件走同一条路径。"""
+        self._restore_pending.pop(editor, None)
+        thread = _LoadThread(tab.path, self)
+        thread.loaded.connect(
+            lambda text, encoding: self._on_restore_loaded(editor, tab, text, encoding)
+        )
+        thread.failed.connect(
+            lambda message: self._on_restore_failed(editor, tab, message)
+        )
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
 
     def _on_restore_failed(
         self, editor: EditorWidget, tab: SessionTab, message: str
     ) -> None:
         self.window.statusBar().showMessage(message, 4000)
         if self.area.indexOf(editor) < 0:
-            self._load_restore_next()
+            if self._restoring:
+                self._finish_restore()
             return
         if tab.draft is None:
             # 没有草稿可救：把只剩标题的空标签撤掉，与「缺失文件」同样计数。
@@ -335,13 +337,15 @@ class EditorController(QObject):
             name = tab.title or (tab.path.name if tab.path is not None else "草稿")
             self.area.set_tab_title(editor, f"{name}（文件缺失）")
             self._start_chapter_parse(editor)
-        self._load_restore_next()
+        if self._restoring:
+            self._finish_restore()
 
     def _on_restore_loaded(
         self, editor: EditorWidget, tab: SessionTab, text: str, encoding: str
     ) -> None:
         if self.area.indexOf(editor) < 0:
-            self._load_restore_next()
+            if self._restoring:
+                self._finish_restore()
             return
         editor.document_state.encoding = encoding
         content = tab.draft if tab.draft is not None else text
@@ -351,9 +355,13 @@ class EditorController(QObject):
             content,
             name,
             lambda: self._finish_restore_tab(tab, editor, content),
-            # 恢复途中这个标签被关掉时，不能让后面的标签一直等下去。
-            on_cancel=self._load_restore_next,
+            # 恢复途中这个标签被关掉时，恢复流程也要收尾，不能一直停在载入中。
+            on_cancel=self._on_restore_cancelled,
         )
+
+    def _on_restore_cancelled(self) -> None:
+        if self._restoring:
+            self._finish_restore()
 
     def _finish_restore_tab(
         self, tab: SessionTab, editor: EditorWidget, content: str
@@ -366,7 +374,10 @@ class EditorController(QObject):
         if self._mark_book_read(editor):
             self.library_changed.emit()
         if editor is self.area.current_editor():
+            # 正文是按需载入的，切过来的标签读完要把元数据栏与侧栏补上。
             self._refresh_status_stats()
+            self._refresh_metadata_bar()
+            self._refresh_sidebar()
         document = editor.document_state
         if tab.path is not None:
             document.bookmarks = [
@@ -376,7 +387,9 @@ class EditorController(QObject):
             ]
         self._restore_cursor(editor, tab.progress_line)
         self._start_chapter_parse(editor)
-        self._load_restore_next()
+        # 首屏标签读完后恢复流程即结束；之后切回其它标签属于按需载入。
+        if self._restoring:
+            self._finish_restore()
 
     def _restore_local(self, tab: SessionTab) -> EditorWidget | None:
         """恢复未命名草稿，或把文件已缺失但仍有草稿的标签降级为未命名标签。"""
@@ -419,6 +432,8 @@ class EditorController(QObject):
         message = f"已恢复 {self.area.count()} 个标签"
         if self._restore_skipped:
             message += f"，跳过 {self._restore_skipped} 个缺失文件"
+        if self._restore_pending:
+            message += f"，其余 {len(self._restore_pending)} 个切换到再载入"
         self.window.statusBar().showMessage(message, 6000)
 
     def persist_session(self) -> None:
@@ -436,6 +451,11 @@ class EditorController(QObject):
         for index in range(self.area.count()):
             editor = self.area.widget(index)
             if not isinstance(editor, EditorWidget):
+                continue
+            pending = self._restore_pending.get(editor)
+            if pending is not None:
+                # 还没载入正文的标签：原样写回会话里的记录，否则会把它当成空草稿覆盖掉。
+                tabs.append(pending)
                 continue
             document = editor.document_state
             modified = editor.document().isModified()
@@ -1329,6 +1349,7 @@ class EditorController(QObject):
                 if row_id is not None and drop_session_rows:
                     session_store.delete_tab(row_id)
                 self._tracked_editors.discard(editor)
+                self._restore_pending.pop(editor, None)
                 self._chapter_models.pop(editor, None)
                 self._chapter_versions.pop(editor, None)
                 self._block_counts.pop(editor, None)
