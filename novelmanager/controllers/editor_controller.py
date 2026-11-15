@@ -1,19 +1,23 @@
 """编辑器交互：文件读写、查找替换与编辑器状态编排。"""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import (
     QCoreApplication,
+    QFile,
     QObject,
     QPoint,
     QStandardPaths,
     QThread,
     QTimer,
+    QUrl,
     Signal,
 )
-from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtGui import QDesktopServices, QTextCursor
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from novelmanager.constants import WORK_ENCODING
 from novelmanager.models.bookmark import Bookmark
@@ -112,6 +116,8 @@ class _ChapterThread(QThread):
 class EditorController(QObject):
     # 书籍记录（最近阅读时间、元数据、评分）变化后通知书库列表刷新。
     library_changed = Signal()
+    # 磁盘文件被重命名或删除后通知刷新书架目录树（数据库记录由 library_changed 覆盖）。
+    files_changed = Signal()
 
     def __init__(self, window: MainWindow, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -173,6 +179,7 @@ class EditorController(QObject):
         window.next_tab_requested.connect(self.next_tab)
         window.previous_tab_requested.connect(self.previous_tab)
         self.area.tabCloseRequested.connect(self.close_tab)
+        self.area.tabActionRequested.connect(self._on_tab_action)
         window.find_requested.connect(self.show_find_bar)
         window.tidy_requested.connect(self.tidy_current)
         window.lock_toggled.connect(self.set_locked)
@@ -939,6 +946,113 @@ class EditorController(QObject):
 
     def close_all_tabs(self) -> None:
         self._close_tabs(list(range(self.area.count())))
+
+    def _on_tab_action(self, index: int, action: str) -> None:
+        if action == "save":
+            self.area.setCurrentIndex(index)
+            self.save_current()
+        elif action == "close":
+            self.close_tab(index)
+        elif action == "close_others":
+            self.area.setCurrentIndex(index)
+            self.close_other_tabs()
+        elif action == "close_all":
+            self.close_all_tabs()
+        elif action == "rename":
+            self.rename_tab(index)
+        elif action == "delete":
+            self.delete_tab_file(index)
+        elif action == "reveal":
+            self.reveal_tab_file(index)
+
+    def rename_tab(self, index: int) -> None:
+        """重命名磁盘文件，并同步标签、会话与数据库身份。"""
+        editor = self.area.widget(index)
+        if not isinstance(editor, EditorWidget):
+            return
+        document = editor.document_state
+        if document.path is None:
+            return
+        old_path = document.path
+        new_name, accepted = QInputDialog.getText(
+            self.window, "重命名", "文件名：", text=old_path.stem
+        )
+        if not accepted:
+            return
+        new_name = new_name.strip()
+        if not new_name:
+            return
+        if Path(new_name).name != new_name or new_name in (".", ".."):
+            QMessageBox.warning(self.window, "重命名", "文件名不能包含路径分隔符。")
+            return
+        if not new_name.lower().endswith(".txt"):
+            new_name = f"{new_name}.txt"
+        new_path = old_path.with_name(new_name)
+        if new_path == old_path:
+            return
+        if new_path.exists():
+            QMessageBox.warning(self.window, "重命名", f"「{new_name}」已存在。")
+            return
+        try:
+            old_path.rename(new_path)
+        except OSError as exc:
+            QMessageBox.warning(self.window, "重命名", f"重命名失败：{exc}")
+            return
+        document.path = new_path
+        book_repository.rename_book(old_path, new_path)
+        self.area.set_tab_title(editor, new_path.name)
+        self.persist_session()
+        self.files_changed.emit()
+        self.library_changed.emit()
+        self.window.statusBar().showMessage(f"已重命名为 {new_path.name}", 4000)
+
+    def delete_tab_file(self, index: int) -> None:
+        """把文件移到废纸篓后关闭标签并清理记录。"""
+        editor = self.area.widget(index)
+        if not isinstance(editor, EditorWidget):
+            return
+        path = editor.document_state.path
+        if path is None:
+            return
+        detail = "未保存的修改也会一并丢弃。" if editor.document().isModified() else ""
+        answer = QMessageBox.question(
+            self.window,
+            "移到废纸篓",
+            f"将「{path.name}」移到废纸篓？{detail}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        if not QFile.moveToTrash(str(path)):
+            QMessageBox.warning(
+                self.window, "移到废纸篓", "无法移动文件，可能已被占用或没有权限。"
+            )
+            return
+        book_repository.delete_book(path)
+        # 文件已移走，关闭标签时不再为未保存内容弹确认。
+        editor.document().setModified(False)
+        self.close_tab(index)
+        self.persist_session()
+        self.files_changed.emit()
+        self.library_changed.emit()
+        self.window.statusBar().showMessage(f"已将 {path.name} 移到废纸篓", 4000)
+
+    def reveal_tab_file(self, index: int) -> None:
+        """在系统文件管理器中定位当前文件。"""
+        editor = self.area.widget(index)
+        if not isinstance(editor, EditorWidget):
+            return
+        path = editor.document_state.path
+        if path is None:
+            return
+        if not path.exists():
+            self.window.statusBar().showMessage("文件不存在，无法在 Finder 中显示", 4000)
+            return
+        if sys.platform == "darwin":
+            subprocess.run(["open", "-R", str(path)], check=False)
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
 
     def _close_tabs(self, indices: list[int]) -> None:
         """批量关闭共用一次确认；未保存标签可全部保存、全部放弃或取消。"""

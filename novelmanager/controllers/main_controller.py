@@ -23,6 +23,7 @@ class MainController:
         self.editor_controller.library_changed.connect(
             self.library_controller.refresh_lists
         )
+        self.editor_controller.files_changed.connect(self.library_controller.refresh_tree)
         self.palette_controller = PaletteController(
             self.window, self.editor_controller.open_path
         )

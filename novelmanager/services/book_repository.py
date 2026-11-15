@@ -121,6 +121,46 @@ def set_rating(book_id: int, rating: int) -> None:
         )
 
 
+def rename_book(old_path: Path, new_path: Path) -> None:
+    """文件改名后同步数据库身份；目标已存在时保留目标记录并删掉旧记录。"""
+    old_key = book_key(old_path)
+    new_key = book_key(new_path)
+    if old_key == new_key:
+        return
+    with _connection() as conn:
+        exists = conn.execute(
+            "SELECT id FROM books WHERE filename = ? AND relative_path = ?",
+            new_key,
+        ).fetchone()
+        if exists is not None:
+            conn.execute(
+                "DELETE FROM books WHERE filename = ? AND relative_path = ?",
+                old_key,
+            )
+            return
+        conn.execute(
+            """
+            UPDATE books
+            SET filename = ?, relative_path = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE filename = ? AND relative_path = ?
+            """,
+            (*new_key, *old_key),
+        )
+
+
+def delete_book(path: Path) -> None:
+    """文件删除后清理对应记录；书签单独删掉，不依赖外键级联是否开启。"""
+    with _connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM books WHERE filename = ? AND relative_path = ?",
+            book_key(path),
+        ).fetchone()
+        if row is None:
+            return
+        conn.execute("DELETE FROM bookmarks WHERE book_id = ?", (int(row["id"]),))
+        conn.execute("DELETE FROM books WHERE id = ?", (int(row["id"]),))
+
+
 # 追更标签在库里以空格分隔存放；前后补空格后匹配，避免「追更中」被误判。
 _FOLLOWING_TAG = "追更"
 

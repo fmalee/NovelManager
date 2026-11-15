@@ -1,9 +1,10 @@
 """编辑器区域：标签栏 + 阅读区，负责新建、切换与标签状态显示。"""
 
-from PySide6.QtCore import QEvent, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QMenu,
     QStackedWidget,
     QTabBar,
     QVBoxLayout,
@@ -71,6 +72,8 @@ class _TabCloseButton(QAbstractButton):
 class EditorTabBar(QTabBar):
     """标签栏：把平台原生关闭按钮换成自绘按钮，并只在悬停或选中时显示。"""
 
+    tabContextRequested = Signal(int, QPoint)
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._hovered = -1
@@ -121,12 +124,20 @@ class EditorTabBar(QTabBar):
                     or index == self._hovered
                 )
 
+    def contextMenuEvent(self, event) -> None:
+        index = self.tabAt(event.position().toPoint())
+        if index < 0:
+            super().contextMenuEvent(event)
+            return
+        self.setCurrentIndex(index)
+        self.tabContextRequested.emit(index, event.globalPosition().toPoint())
+        event.accept()
+
     def _emit_close(self, button: QAbstractButton) -> None:
         for index in range(self.count()):
             if self.tabButton(index, QTabBar.ButtonPosition.RightSide) is button:
                 self.tabCloseRequested.emit(index)
                 return
-
 
 
 class EditorArea(QWidget):
@@ -138,6 +149,7 @@ class EditorArea(QWidget):
 
     tabCloseRequested = Signal(int)
     currentChanged = Signal(int)
+    tabActionRequested = Signal(int, str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -167,6 +179,7 @@ class EditorArea(QWidget):
         self.tab_bar.tabCloseRequested.connect(self.tabCloseRequested.emit)
         self.tab_bar.currentChanged.connect(self._on_current_changed)
         self.tab_bar.tabMoved.connect(self._on_tab_moved)
+        self.tab_bar.tabContextRequested.connect(self._show_tab_menu)
 
     def set_below_tabs_widget(self, widget: QWidget) -> None:
         """把控件插到标签栏与正文之间，用于放置查找替换栏。"""
@@ -174,6 +187,42 @@ class EditorArea(QWidget):
 
     def set_always_show_close_buttons(self, always: bool) -> None:
         self.tab_bar.set_always_show_close(always)
+
+    def _show_tab_menu(self, index: int, position: QPoint) -> None:
+        menu = self._build_tab_menu(index)
+        if menu is not None:
+            menu.exec(position)
+
+    def _build_tab_menu(self, index: int) -> QMenu | None:
+        """标签右键菜单：读写文件的操作只在已保存到磁盘的标签上可用。"""
+        editor = self.widget(index)
+        if editor is None:
+            return None
+        has_path = editor.document_state.path is not None
+        menu = QMenu(self)
+        for text, key, enabled in (
+            ("保存", "save", True),
+            ("关闭", "close", True),
+            ("关闭其他", "close_others", self.count() > 1),
+            ("关闭全部", "close_all", True),
+        ):
+            action = menu.addAction(text)
+            action.setData(key)
+            action.setEnabled(enabled)
+        menu.addSeparator()
+        for text, key in (
+            ("重命名…", "rename"),
+            ("删除…", "delete"),
+            ("在 Finder 中显示", "reveal"),
+        ):
+            action = menu.addAction(text)
+            action.setData(key)
+            action.setEnabled(has_path)
+        # 统一在菜单上分发：选中项把自身动作键回传给控制器，避免逐个连 lambda。
+        menu.triggered.connect(
+            lambda action: self.tabActionRequested.emit(index, action.data())
+        )
+        return menu
 
     def new_tab(self, document: Document | None = None) -> EditorWidget:
         document = document or Document()
