@@ -68,14 +68,18 @@ def _converted_message(scope: str, note: str) -> str:
 class _StreamTask:
     """一次分片载入的进度与完成回调。"""
 
-    __slots__ = ("editor", "text", "offset", "name", "on_done")
+    __slots__ = ("editor", "text", "offset", "name", "on_done", "on_cancel")
 
-    def __init__(self, editor: EditorWidget, text: str, name: str, on_done) -> None:
+    def __init__(
+        self, editor: EditorWidget, text: str, name: str, on_done, on_cancel=None
+    ) -> None:
         self.editor = editor
         self.text = text
         self.offset = 0
         self.name = name
         self.on_done = on_done
+        # 标签在载入途中被关掉时不再收尾，但要给恢复会话的队列一个继续的信号。
+        self.on_cancel = on_cancel
 
 
 class _LoadThread(QThread):
@@ -163,9 +167,10 @@ class EditorController(QObject):
         self._closing = False
         self._restoring = False
         self._progress_dirty: set[EditorWidget] = set()
-        self._restore_queue: list[SessionTab] = []
-        self._restore_active = 0
+        # 恢复会话时待载入正文的标签队列：当前标签在最前，其余按原顺序排队。
+        self._restore_queue: list[tuple[EditorWidget, SessionTab]] = []
         self._restore_skipped = 0
+        self._restore_created = 0
         self._locked = False
         self._bookmark_timer = QTimer(self)
         self._bookmark_timer.setSingleShot(True)
@@ -235,51 +240,110 @@ class EditorController(QObject):
         return editor
 
     def restore_session(self) -> int:
-        """按上次顺序异步恢复标签；返回待恢复数量，0 表示没有可恢复会话。"""
+        """按上次顺序恢复标签；返回待恢复数量，0 表示没有可恢复会话。
+
+        先把所有标签按会话一次性建出来（只带标题），界面一次成型，不再逐个弹出；
+        正文按队列载入，当前标签排在最前，其余在当前标签读完后再逐个补上。
+        """
         state = session_store.load_session()
         if not state.tabs:
             return 0
-        self._restore_queue = list(state.tabs)
-        self._restore_active = state.active_index
-        self._restore_skipped = 0
-        # 恢复期间不覆写会话，避免中途退出把尚未恢复的标签丢掉。
         self._restoring = True
-        self._restore_next()
+        self._restore_skipped = 0
+        active = min(max(state.active_index, 0), len(state.tabs) - 1)
+        self._restore_queue = []
+        self._restore_created = 0
+        active_editor: EditorWidget | None = None
+        for index, tab in enumerate(state.tabs):
+            if tab.path is not None and tab.path.exists():
+                editor = self._create_restore_tab(tab)
+                if index == active:
+                    active_editor = editor
+                    # 当前标签的正文最先载入，其余按原顺序排队。
+                    self._restore_queue.insert(0, (editor, tab))
+                else:
+                    self._restore_queue.append((editor, tab))
+                continue
+            editor = self._restore_local(tab)
+            if index == active and editor is not None:
+                active_editor = editor
+        if self.area.count() == 0:
+            # 会话里的文件全部缺失且没有草稿：与空会话一样留一页空白。
+            self._finish_restore()
+            return len(state.tabs)
+
+        target = active_editor or self.area.widget(0)
+        self.area.setCurrentIndex(max(self.area.indexOf(target), 0))
+        self._refresh_sidebar()
+        self._update_book_title()
+        self._refresh_metadata_bar()
+        self._load_restore_next()
         return len(state.tabs)
 
-    def _restore_next(self) -> None:
-        while self._restore_queue:
-            tab = self._restore_queue.pop(0)
-            if tab.path is not None and tab.path.exists():
-                thread = _LoadThread(tab.path, self)
-                thread.loaded.connect(
-                    lambda text, encoding, item=tab: self._on_restore_loaded(
-                        item, text, encoding
-                    )
-                )
-                thread.failed.connect(
-                    lambda message, item=tab: self._on_restore_failed(item, message)
-                )
-                thread.finished.connect(thread.deleteLater)
-                thread.start()
-                return
-            self._restore_local(tab)
-        self._finish_restore()
-
-    def _on_restore_failed(self, tab: SessionTab, message: str) -> None:
-        self.window.statusBar().showMessage(message, 4000)
-        if tab.draft is not None:
-            self._restore_local(tab)
-        else:
-            self._restore_skipped += 1
-        self._restore_next()
-
-    def _on_restore_loaded(self, tab: SessionTab, text: str, encoding: str) -> None:
-        document = Document(path=tab.path, encoding=encoding)
-        editor = self.area.new_tab(document)
+    def _create_restore_tab(self, tab: SessionTab) -> EditorWidget:
+        """文件标签先只建标题并置为载入态，正文等轮到自己再读。"""
+        editor = self.area.new_tab(Document(path=tab.path))
         self._track_editor(editor)
+        self._restore_created += 1
         if tab.title:
             self.area.set_tab_title(editor, tab.title)
+        if tab.row_id is not None:
+            self._session_row_ids[editor] = tab.row_id
+        editor.set_loading(True)
+        return editor
+
+    def _load_restore_next(self) -> None:
+        """按队列逐个读取文件；当前标签读完、写完才轮到下一个。"""
+        while self._restore_queue:
+            editor, tab = self._restore_queue.pop(0)
+            if self.area.indexOf(editor) < 0:
+                # 恢复途中被关掉的标签，不再读它的正文。
+                continue
+            thread = _LoadThread(tab.path, self)
+            thread.loaded.connect(
+                lambda text, encoding, target=editor, item=tab: self._on_restore_loaded(
+                    target, item, text, encoding
+                )
+            )
+            thread.failed.connect(
+                lambda message, target=editor, item=tab: self._on_restore_failed(
+                    target, item, message
+                )
+            )
+            thread.finished.connect(thread.deleteLater)
+            thread.start()
+            return
+        self._finish_restore()
+
+    def _on_restore_failed(
+        self, editor: EditorWidget, tab: SessionTab, message: str
+    ) -> None:
+        self.window.statusBar().showMessage(message, 4000)
+        if self.area.indexOf(editor) < 0:
+            self._load_restore_next()
+            return
+        if tab.draft is None:
+            # 没有草稿可救：把只剩标题的空标签撤掉，与「缺失文件」同样计数。
+            self.area.removeTab(self.area.indexOf(editor))
+            self._restore_skipped += 1
+        else:
+            # 有草稿就降级成未命名标签，内容不丢，保存时重新选位置。
+            editor.document_state.path = None
+            editor.load_text(tab.draft)
+            editor.set_loading(False)
+            editor.document().setModified(True)
+            name = tab.title or (tab.path.name if tab.path is not None else "草稿")
+            self.area.set_tab_title(editor, f"{name}（文件缺失）")
+            self._start_chapter_parse(editor)
+        self._load_restore_next()
+
+    def _on_restore_loaded(
+        self, editor: EditorWidget, tab: SessionTab, text: str, encoding: str
+    ) -> None:
+        if self.area.indexOf(editor) < 0:
+            self._load_restore_next()
+            return
+        editor.document_state.encoding = encoding
         content = tab.draft if tab.draft is not None else text
         name = tab.path.name if tab.path is not None else "草稿"
         self._stream_into(
@@ -287,6 +351,8 @@ class EditorController(QObject):
             content,
             name,
             lambda: self._finish_restore_tab(tab, editor, content),
+            # 恢复途中这个标签被关掉时，不能让后面的标签一直等下去。
+            on_cancel=self._load_restore_next,
         )
 
     def _finish_restore_tab(
@@ -310,16 +376,17 @@ class EditorController(QObject):
             ]
         self._restore_cursor(editor, tab.progress_line)
         self._start_chapter_parse(editor)
-        self._restore_next()
+        self._load_restore_next()
 
-    def _restore_local(self, tab: SessionTab) -> None:
+    def _restore_local(self, tab: SessionTab) -> EditorWidget | None:
         """恢复未命名草稿，或把文件已缺失但仍有草稿的标签降级为未命名标签。"""
         if tab.path is not None and tab.draft is None:
             self._restore_skipped += 1
-            return
+            return None
 
         editor = self.area.new_tab(Document())
         editor.load_text(tab.draft or "")
+        self._restore_created += 1
         title = tab.title or (tab.path.name if tab.path is not None else "")
         if tab.path is not None:
             title = f"{title}（文件缺失）"
@@ -331,6 +398,7 @@ class EditorController(QObject):
             self._session_row_ids[editor] = tab.row_id
         self._restore_cursor(editor, tab.progress_line)
         self._start_chapter_parse(editor)
+        return editor
 
     def _restore_cursor(self, editor: EditorWidget, progress_line: int) -> None:
         line = min(max(1, progress_line), editor.blockCount())
@@ -341,11 +409,9 @@ class EditorController(QObject):
 
     def _finish_restore(self) -> None:
         self._restoring = False
-        if self.area.count() == 0:
+        if self._restore_created == 0:
+            # 会话里的文件全部缺失且没有草稿：与空会话一样留一页空白。
             self.new_tab()
-        self.area.setCurrentIndex(
-            min(max(self._restore_active, 0), self.area.count() - 1)
-        )
         self._refresh_sidebar()
         # 恢复完成时当前标签可能未变化（不触发 currentChanged），这里补一次标题刷新。
         self._update_book_title()
@@ -795,13 +861,13 @@ class EditorController(QObject):
         self._block_counts[editor] = editor.blockCount()
 
     def _stream_into(
-        self, editor: EditorWidget, text: str, name: str, on_done
+        self, editor: EditorWidget, text: str, name: str, on_done, on_cancel=None
     ) -> None:
         """按块把文本写进编辑器：首段先可读，其余在事件循环里逐段追加。"""
         editor.set_loading(True)
         first = text[:_STREAM_FIRST_CHARS]
         editor.begin_stream_load(first)
-        task = _StreamTask(editor, text, name, on_done)
+        task = _StreamTask(editor, text, name, on_done, on_cancel)
         task.offset = len(first)
         self._stream_tasks.append(task)
         self._update_stream_status(task)
@@ -815,6 +881,8 @@ class EditorController(QObject):
         if self.area.indexOf(task.editor) < 0:
             # 标签在载入途中被关闭，丢弃剩余内容。
             self._stream_tasks.pop(0)
+            if task.on_cancel is not None:
+                task.on_cancel()
             return
         chunk = task.text[task.offset : task.offset + _STREAM_CHUNK_CHARS]
         if chunk:
@@ -1267,9 +1335,15 @@ class EditorController(QObject):
                 self._dirty_bookmark_editors.discard(editor)
                 self._progress_dirty.discard(editor)
                 self._read_stamp_pending.discard(editor)
+                dropped = [
+                    task for task in self._stream_tasks if task.editor is editor
+                ]
                 self._stream_tasks = [
                     task for task in self._stream_tasks if task.editor is not editor
                 ]
+                for task in dropped:
+                    if task.on_cancel is not None:
+                        task.on_cancel()
                 index = self.area.indexOf(editor)
                 if index >= 0:
                     self.area.removeTab(index)
