@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QLineEdit,
@@ -24,10 +24,14 @@ class CommandPalette(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("commandPalette")
+        # 不用 Qt.Popup：macOS 上 popup 无法成为 key window，键盘事件仍发给编辑器，
+        # 输入法也不会附着到输入框，表现为点不进输入框、打不出中文。
         self.setWindowFlags(
-            Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
+            Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint
         )
+        self.setModal(False)
         self.resize(METRICS.palette_width, METRICS.palette_height)
+        self._was_active = False
 
         self.input = QLineEdit(self)
         self.input.setPlaceholderText("输入书名、作者或标签…")
@@ -54,6 +58,7 @@ class CommandPalette(QDialog):
 
     def open_palette(self) -> None:
         """清空上次输入并出现在父窗口上方，不触发一次多余的查询。"""
+        self._was_active = False
         self.input.blockSignals(True)
         self.input.clear()
         self.input.blockSignals(False)
@@ -69,6 +74,12 @@ class CommandPalette(QDialog):
         self.raise_()
         self.activateWindow()
         self.input.setFocus()
+        # 激活窗口要等系统处理完当前事件，之后的焦点恢复会覆盖这次 setFocus。
+        QTimer.singleShot(0, self._ensure_input_focus)
+
+    def _ensure_input_focus(self) -> None:
+        if self.isVisible():
+            self.input.setFocus()
 
     def set_results(self, entries: list[PaletteEntry]) -> None:
         self.results.clear()
@@ -87,6 +98,14 @@ class CommandPalette(QDialog):
             return None
         value = item.data(_PATH_ROLE)
         return Path(value) if value else None
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.WindowActivate:
+            self._was_active = True
+        elif event.type() == QEvent.Type.WindowDeactivate and self._was_active:
+            # 取代 Popup 的点击外部关闭：点到主窗口或切到别的应用时收起。
+            self.close()
+        return super().event(event)
 
     def eventFilter(self, obj, event) -> bool:
         if obj in (self.input, self.results) and event.type() == QEvent.Type.KeyPress:
