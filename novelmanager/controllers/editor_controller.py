@@ -137,6 +137,7 @@ class EditorController(QObject):
         self._dirty_bookmark_editors: set[EditorWidget] = set()
         self._session_row_ids: dict[EditorWidget, int] = {}
         self._chapter_models: dict[EditorWidget, ChapterListModel] = {}
+        self._chapter_versions: dict[EditorWidget, int] = {}
         self._empty_chapters = ChapterListModel(self)
         self._empty_chapters.set_chapters([], placeholder="尚未提取章节")
         self._stream_tasks: list[_StreamTask] = []
@@ -838,16 +839,30 @@ class EditorController(QObject):
                 summaries[bookmark.line] = text[:60]
         return summaries
 
-    def _start_chapter_parse(self, editor: EditorWidget) -> None:
-        thread = _ChapterThread(editor.toPlainText(), self)
+    def _start_chapter_parse(
+        self, editor: EditorWidget, text: str | None = None
+    ) -> None:
+        """后台提取章节；保存后重跑时复用已取出的正文，避免再复制一遍。
+
+        每轮提取带一个版本号，只接受最新一轮结果，连续保存不会用旧章节覆盖新章节。
+        """
+        version = self._chapter_versions.get(editor, 0) + 1
+        self._chapter_versions[editor] = version
+        thread = _ChapterThread(editor.toPlainText() if text is None else text, self)
         thread.parsed.connect(
-            lambda chapters, target=editor: self._on_chapters_parsed(target, chapters)
+            lambda chapters, target=editor, current=version: (
+                self._on_chapters_parsed(target, chapters, current)
+            )
         )
         thread.finished.connect(thread.deleteLater)
         thread.start()
 
-    def _on_chapters_parsed(self, editor: EditorWidget, chapters: list[Chapter]) -> None:
+    def _on_chapters_parsed(
+        self, editor: EditorWidget, chapters: list[Chapter], version: int
+    ) -> None:
         if self.area.indexOf(editor) < 0:
+            return
+        if self._chapter_versions.get(editor, 0) != version:
             return
         editor.document_state.chapters = chapters
         # 章节模型按标签缓存，落到对应模型；当前展示的模型会自动刷新标题。
@@ -1171,6 +1186,7 @@ class EditorController(QObject):
                     session_store.delete_tab(row_id)
                 self._tracked_editors.discard(editor)
                 self._chapter_models.pop(editor, None)
+                self._chapter_versions.pop(editor, None)
                 self._block_counts.pop(editor, None)
                 self._dirty_bookmark_editors.discard(editor)
                 self._progress_dirty.discard(editor)
@@ -1229,6 +1245,8 @@ class EditorController(QObject):
         editor.document().setModified(False)
         self._last_dir = str(path.parent)
         self._sync_metadata(editor, text)
+        # 正文改动可能影响章节标题与行号，保存后按最新内容重提章节列表。
+        self._start_chapter_parse(editor, text)
         if editor is self.area.current_editor():
             self._update_book_title()
             self._refresh_metadata_bar()
