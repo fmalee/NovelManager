@@ -8,17 +8,17 @@ import re
 
 from novelmanager.services.tidy_rules import TO_HALFWIDTH
 
-# 全角符号区（U+FF01～U+FF5E）与对应半角字符的码位差。
+# 全角字符与对应半角字符的码位差（全角字母、数字、＋－ 都适用）。
 _FULLWIDTH_OFFSET = 0xFEE0
 
 
 def to_halfwidth(text: str) -> str:
-    """按 TO_HALFWIDTH 规则把全角字母、数字、符号与全角空格转为半角。"""
+    """按 TO_HALFWIDTH 规则把全角字母、数字与加减号转为半角。
+
+    全角空格是正文缩进依据，中文标点也没有等价的半角字符，两者都不在规则内。
+    """
     return re.sub(TO_HALFWIDTH.pattern, _halfwidth_char, text)
 
 
 def _halfwidth_char(match: re.Match[str]) -> str:
-    char = match.group()
-    if char == "\u3000":
-        return " "
-    return chr(ord(char) - _FULLWIDTH_OFFSET)
+    return chr(ord(match.group()) - _FULLWIDTH_OFFSET)

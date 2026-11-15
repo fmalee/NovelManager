@@ -43,11 +43,12 @@ DIALOGUE = SearchRule(
 )
 
 # 转换类规则没有固定的替换文本，由 services/text_convert.py 按字符区间换算。
+# 只收全角字母、数字与加减号：全角空格是正文缩进依据，中文标点也没有对应半角。
 TO_HALFWIDTH = SearchRule(
     key="to_halfwidth",
     label="全角转半角",
-    pattern=r"[\uff01-\uff5e\u3000]",
-    description="把全角字母、数字、符号与全角空格转为半角。",
+    pattern=r"[ａ-ｚＡ-Ｚ０-９＋－]",
+    description="把全角字母、数字与加减号转为半角，保留全角空格与中文标点。",
 )
 
 # 全部规则的定义顺序即一键整理的执行顺序。
