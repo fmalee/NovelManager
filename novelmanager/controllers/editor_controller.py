@@ -787,12 +787,19 @@ class EditorController(QObject):
         if editor is None:
             return
         cursor = editor.textCursor()
-        line = cursor.blockNumber() + 1
+        block = cursor.block()
+        # 空行做书签没有可读摘要，顺延到下一个有文字的行；文末全空则放弃。
+        while block.isValid() and not block.text().strip():
+            block = block.next()
+        if not block.isValid():
+            self.window.statusBar().showMessage("光标以下没有可收录的内容", 3000)
+            return
+        line = block.blockNumber() + 1
         document = editor.document_state
         if any(bookmark.line == line for bookmark in document.bookmarks):
             self.window.statusBar().showMessage("该行已有书签", 3000)
             return
-        note = cursor.block().text().strip()[:40]
+        note = block.text().strip()[:40]
         document.bookmarks.append(Bookmark(line=line, note=note))
         document.bookmarks.sort(key=lambda bookmark: bookmark.line)
         if document.path is not None:
