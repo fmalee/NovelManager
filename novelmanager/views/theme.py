@@ -249,8 +249,16 @@ QTabBar#editorTabs::tab { min-width: $tab_min_width; margin: 2px 0 0 0; }
 /* 首尾标签留出圆弧的落点，否则首尾标签的外展圆弧会被标签栏边界裁掉。 */
 QTabBar#editorTabs::tab:first { margin-left: ${tab_flare}px; }
 QTabBar#editorTabs::tab:last { margin-right: ${tab_flare}px; }
-/* 两侧栏的标签条：标题后还要放小号数量，左右内边距收窄，三个标签才不会挤到出滚动箭头。 */
-QTabBar#sideTabs::tab { padding: 5px ${side_tab_padding_x}px; }
+/* 两侧栏的标签条：标题后还要放小号数量，左右内边距收窄，三个标签才不会挤到出滚动箭头；
+   外展圆弧与编辑器标签同一套画法，标签左右不留外边距，首尾留圆弧落点。 */
+QTabBar#sideTabs::tab {
+    padding: 5px ${side_tab_padding_x}px;
+    margin: 2px 0 0 0;
+}
+QTabBar#sideTabs::tab:first { margin-left: ${tab_flare}px; }
+QTabBar#sideTabs::tab:last { margin-right: ${tab_flare}px; }
+/* 选中标签与下方面板同色，圆弧填充色才接得上。 */
+QTabBar#sideTabs::tab:selected { background: $panel; border-color: $border; }
 QTabBar#editorTabs::tab:selected {
     background: $editor;
     border-color: $border;

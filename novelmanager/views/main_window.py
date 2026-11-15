@@ -30,6 +30,7 @@ from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
 from novelmanager.views.sidebar.library_bookmark_panel import LibraryBookmarkPanel
 from novelmanager.views.theme import METRICS, appearance_labels, colors_for_palette
+from novelmanager.views.widgets.flared_tab_bar import FlaredTabBar
 from novelmanager.views.widgets.section_title import SectionTitle
 
 
@@ -207,7 +208,9 @@ class MainWindow(QMainWindow):
 
         self.library_tabs = QTabWidget(self)
         # 侧栏标签条另有一套更窄的左右内边距，由主题按这个名称匹配。
-        # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。
+        # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题；
+        # 当前标签同样画外展圆弧，填充色取下方面板色。
+        self.library_tabs.setTabBar(FlaredTabBar(fill_role="panel"))
         self.library_tabs.tabBar().setObjectName("sideTabs")
         self.library_tabs.addTab(self.shelf_panel, "书架")
         self.library_tabs.addTab(self.following_panel, "追更")
@@ -252,6 +255,7 @@ class MainWindow(QMainWindow):
 
         # 与左侧书库一致：章节、书签、历史共用右侧栏位置，用标签页切换。
         self.sidebar_tabs = QTabWidget(self)
+        self.sidebar_tabs.setTabBar(FlaredTabBar(fill_role="panel"))
         self.sidebar_tabs.tabBar().setObjectName("sideTabs")
         self.sidebar_tabs.addTab(chapter_page, "章节")
         self.sidebar_tabs.addTab(self.library_bookmark_panel, "书签")
