@@ -367,7 +367,12 @@ QToolTip {
     padding: 4px 8px;
 }
 QLabel[role="secondary"] { color: $secondary; font-size: ${font_section}px; }
-QLabel[role="tabCount"] { color: $secondary; font-size: ${font_tab_count}px; }
+QLabel[role="tabCount"] {
+    color: $secondary;
+    font-size: ${font_tab_count}px;
+    /* 右侧留一点内边距，数字才不会贴着标签页的右边缘。 */
+    padding-right: ${gap_s}px;
+}
 QLabel[role="sectionTitle"] {
     color: $secondary;
     font-size: ${font_section}px;
