@@ -18,13 +18,19 @@ from novelmanager.models.shelf_model import ShelfEntry
 from novelmanager.views.library.book_list_panel import BookListPanel
 from novelmanager.views.theme import METRICS
 from novelmanager.views.widgets.section_title import make_secondary
-from novelmanager.views.widgets.star_rating import STAR_CELL, STAR_COUNT, StarRatingWidget
+from novelmanager.views.widgets.star_rating import STAR_COUNT, StarRatingWidget
 
 _TAG_ROLE = Qt.ItemDataRole.UserRole
 # 数量与评分列固定宽度，标签名占剩余空间并自动省略，三列不会互相挤压。
 # 数量只写数字（表头已说明是数量），给标签名多留一点宽度。
 _COUNT_WIDTH = 48
-_RATING_WIDTH = STAR_CELL * STAR_COUNT + METRICS.gap_xs
+# 列表比元数据栏窄，星星用更小的格子才不挤；QTreeView::item 的 QSS 内边距左右各 10px，
+# 列宽必须含这段内边距，否则控件会顶出可视区、把最后一颗星裁掉。
+_TAG_STAR_CELL = 16
+_ITEM_PADDING = 10
+_RATING_WIDTH = (
+    _TAG_STAR_CELL * STAR_COUNT + _ITEM_PADDING * 2 + METRICS.gap_xs
+)
 
 
 class _TagTree(QTreeWidget):
@@ -72,7 +78,7 @@ class _TagTree(QTreeWidget):
         item.setTextAlignment(
             1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        star = StarRatingWidget(self)
+        star = StarRatingWidget(self, cell=_TAG_STAR_CELL)
         star.set_rating(rating)
         star.setToolTip(f"给「{tag}」评分：点第几颗星就是几分")
         star.rating_selected.connect(lambda value, widget=star: widget.set_rating(value))

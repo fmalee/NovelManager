@@ -263,6 +263,7 @@ NovelManager/
 - 快速打开浮层不能用 `Qt.Popup`：macOS 上 popup 窗口无法成为 key window，键盘事件仍发给编辑器、输入法也不附着到输入框，表现为有标签时点不进输入框且打不出中文，关掉所有标签后才正常；改用 `Qt.Dialog | FramelessWindowHint`，用 `WindowDeactivate` 收起以替代 Popup 的点击外部关闭，并在 `show()` 之后用 `QTimer.singleShot(0, ...)` 再设一次焦点，避免被主窗口的焦点恢复覆盖。
 - 真实窗口截图验证用 `QScreen.grabWindow(window.winId()).toImage()`；对未显示的控件直接 `grab()` 会把透明区画成黑色。
 - 数据库新增列在 `database.initialize()` 的 `_COLUMN_MIGRATIONS` 里增量补齐（如 `books.last_read_at`），建表语句只对新库生效。
+- `QTreeView::item` 的 QSS 内边距（`6px 10px`）会把 `setItemWidget` 的可用宽度左右各缩 10px，而固定尺寸的控件不会被压缩、只会在单元格右侧溢出被裁；因此标签页评分列宽必须按「星星格子总宽 + 左右内边距」预留（列表里星星用 16px 格子、元数据栏仍用 20px）。
 - 换库必须按「建新库 → 停扫描 → 存档旧会话 → 切活动库 → 恢复新会话」的顺序：旧目录的扫描线程仍在写库，不停掉就切活动库会把新书库的路径写进旧库；建新库放在最前面则失败时当前标签与旧库都不受影响。
 - 换库后恢复会话前不能沿用关闭标签的默认清理：`_close_tabs()` 默认会 `session_store.delete_tab()` 删掉刚写入的会话行，`prepare_library_switch()` 必须传 `drop_session_rows=False`（同时 `ask=False` 跳过未保存确认），否则切回来就恢复不到标签。
 - 换库与打开文件一样要求路径先 `resolve()`：`settings_store` 里存的是绝对路径，符号链接或 `..` 不归一化会让 `switch_root()` 的同库判断失效，重复触发换库。

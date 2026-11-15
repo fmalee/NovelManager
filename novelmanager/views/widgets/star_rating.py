@@ -15,11 +15,14 @@ class StarRatingWidget(QWidget):
 
     rating_selected = Signal(int)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, cell: int = STAR_CELL) -> None:
         super().__init__(parent)
         self._rating = 0
         self._read_only = False
-        self.setFixedSize(STAR_CELL * STAR_COUNT, METRICS.icon_button)
+        # 列表等紧凑场景可传更小的 cell；字号跟着缩，字形才不会顶到相邻格。
+        self._cell = cell
+        self._font_pixel_size = max(1, round(cell * 0.75))
+        self.setFixedSize(cell * STAR_COUNT, METRICS.icon_button)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def set_rating(self, rating: int) -> None:
@@ -39,7 +42,7 @@ class StarRatingWidget(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         font = QFont(self.font())
-        font.setPixelSize(METRICS.font_title)
+        font.setPixelSize(self._font_pixel_size)
         painter.setFont(font)
         filled_color = self.palette().color(QPalette.ColorRole.Highlight)
         empty_color = self.palette().color(QPalette.ColorRole.PlaceholderText)
@@ -47,7 +50,7 @@ class StarRatingWidget(QWidget):
             filled = star < self._rating
             painter.setPen(filled_color if filled else empty_color)
             painter.drawText(
-                QRectF(star * STAR_CELL, 0, STAR_CELL, self.height()),
+                QRectF(star * self._cell, 0, self._cell, self.height()),
                 Qt.AlignmentFlag.AlignCenter,
                 "★" if filled else "☆",
             )
@@ -56,5 +59,5 @@ class StarRatingWidget(QWidget):
         if self._read_only or event.button() != Qt.MouseButton.LeftButton:
             return
         offset = event.position().x() if hasattr(event, "position") else event.x()
-        star = min(max(1, int(offset // STAR_CELL) + 1), STAR_COUNT)
+        star = min(max(1, int(offset // self._cell) + 1), STAR_COUNT)
         self.rating_selected.emit(star)
