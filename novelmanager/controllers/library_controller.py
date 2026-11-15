@@ -1,14 +1,21 @@
-"""书库交互：书架扫描入库、历史／追更列表、评分与打开书籍。"""
+"""书库交互：书架扫描入库、历史／追更列表、评分与切换书库。"""
 
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from novelmanager.models.shelf_model import ShelfEntry
-from novelmanager.services import book_repository, library_scanner, settings_store
+from novelmanager.services import (
+    book_repository,
+    database,
+    library_scanner,
+    settings_store,
+)
 from novelmanager.services.book_identity import path_from_identity
+from novelmanager.utils import paths
 from novelmanager.views.main_window import MainWindow
 
 
@@ -45,7 +52,11 @@ class _ScanThread(QThread):
 
 class LibraryController(QObject):
     def __init__(
-        self, window: MainWindow, open_book: Callable[[Path], None]
+        self,
+        window: MainWindow,
+        open_book: Callable[[Path], None],
+        prepare_switch: Callable[[], bool],
+        restore_session: Callable[[], None],
     ) -> None:
         super().__init__(window)
         self.window = window
@@ -55,6 +66,9 @@ class LibraryController(QObject):
         self.following_panel = window.following_panel
         self.tag_panel = window.tag_panel
         self._open_book = open_book
+        # 换库前把当前标签存档并关闭；换库后恢复新库自己的会话。
+        self._prepare_switch = prepare_switch
+        self._restore_session = restore_session
         root = settings_store.library_root()
         # 统一解析符号链接，保证与 book_key 记录、视图分组使用同一条路径。
         self._root: Path | None = root.resolve() if root is not None else None
@@ -104,13 +118,50 @@ class LibraryController(QObject):
         chosen = QFileDialog.getExistingDirectory(self.window, "选择书架根目录", start)
         if not chosen:
             return
-        self._root = Path(chosen).resolve()
-        settings_store.set_library_root(self._root)
+        self.switch_root(Path(chosen).resolve())
+
+    def switch_root(self, new_root: Path) -> bool:
+        """切换书库：先建好新库，再存档旧库、关标签并恢复新库会话。"""
+        if self._root is not None and new_root == self._root:
+            return False
+        if not new_root.is_dir():
+            QMessageBox.warning(self.window, "更换书库", f"目录不存在：{new_root}")
+            return False
+        if self.window.editor_area.count() > 0:
+            answer = QMessageBox.question(
+                self.window,
+                "更换书库",
+                "更换书库会关闭当前标签；未保存的草稿会保存在原书库。是否继续？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
+        # 先把新库建好：失败时当前书库与标签都保持原样。
+        try:
+            database.initialize(paths.database_path_for(new_root))
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(
+                self.window, "更换书库", f"无法在该目录创建数据库：{exc}"
+            )
+            return False
+        # 旧目录的扫描还在写库，必须先停掉再切换活动库。
+        if not self._prepare_switch():
+            self.window.statusBar().showMessage("正在载入文件，请稍后再切换书库", 4000)
+            return False
+        self.stop_scan()
+        paths.set_active_library(new_root)
+        settings_store.set_library_root(new_root)
+        self._root = new_root
         # 换目录先铺出目录树，扫描只负责后台补元数据，不挡界面。
         self.panel.set_root(self._root)
-        # 换目录时先停掉旧扫描，避免旧目录的结果写进新书架。
-        self.stop_scan()
+        self.refresh_lists()
+        self._restore_session()
         self.start_scan()
+        self.window.statusBar().showMessage(
+            f"已切换书库：{new_root}（数据库 novelmanager.db）", 6000
+        )
+        return True
 
     def start_scan(self) -> None:
         root = self._root

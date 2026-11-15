@@ -14,11 +14,16 @@ from novelmanager.views.theme import METRICS
 
 
 class MainController:
-    def __init__(self) -> None:
+    def __init__(self, startup_notice: str | None = None) -> None:
         self.window = MainWindow(SEARCH_RULES)
+        if startup_notice:
+            self.window.statusBar().showMessage(startup_notice, 8000)
         self.editor_controller = EditorController(self.window)
         self.library_controller = LibraryController(
-            self.window, self.editor_controller.open_path
+            self.window,
+            self.editor_controller.open_path,
+            self.editor_controller.prepare_library_switch,
+            self._restore_library_session,
         )
         self.editor_controller.library_changed.connect(
             self.library_controller.refresh_lists
@@ -53,6 +58,11 @@ class MainController:
 
     def show(self) -> None:
         self.window.show()
+
+    def _restore_library_session(self) -> None:
+        """换库后恢复新库自己的会话；新库为空时保持一页空白。"""
+        if not self.editor_controller.restore_session():
+            self.editor_controller.new_tab()
 
     def _apply_appearance(self) -> None:
         app = QApplication.instance()

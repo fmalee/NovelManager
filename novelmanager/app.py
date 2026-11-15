@@ -1,5 +1,6 @@
 """应用启动流程：初始化数据目录与数据库，装配主窗口。"""
 
+import sqlite3
 import sys
 
 from PySide6.QtCore import QLibraryInfo, QTranslator
@@ -7,8 +8,9 @@ from PySide6.QtWidgets import QApplication
 
 from novelmanager.constants import APP_DISPLAY_NAME, APP_NAME, ORG_NAME
 from novelmanager.controllers.main_controller import MainController
+from novelmanager.services import settings_store
 from novelmanager.services.database import initialize
-from novelmanager.utils.paths import database_path
+from novelmanager.utils import paths
 from novelmanager.views import theme
 
 
@@ -18,6 +20,23 @@ def _install_chinese_translations(app: QApplication) -> None:
     translator = QTranslator(app)
     if translator.load("qtbase_zh_CN", path):
         app.installTranslator(translator)
+
+
+def _open_database() -> str | None:
+    """按书库根目录打开数据库；目录不可用或不可写时回落到应用数据目录。"""
+    paths.set_active_library(None)
+    root = settings_store.library_root()
+    if root is not None:
+        root = root.resolve()
+        if root.is_dir():
+            paths.set_active_library(root)
+    try:
+        initialize(paths.database_path())
+    except (OSError, sqlite3.Error) as exc:
+        paths.set_active_library(None)
+        initialize(paths.database_path())
+        return f"无法在书架目录创建数据库，已改用临时数据库：{exc}"
+    return None
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -31,8 +50,8 @@ def run(argv: list[str] | None = None) -> int:
     # 样式要在窗口创建前替换，标签栏的关闭按钮才会一次生成在右侧。
     theme.install_style(app)
 
-    initialize(database_path())
+    notice = _open_database()
 
-    controller = MainController()
+    controller = MainController(notice)
     controller.show()
     return app.exec()

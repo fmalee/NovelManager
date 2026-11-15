@@ -1029,6 +1029,21 @@ class EditorController(QObject):
     def close_all_tabs(self) -> None:
         self._close_tabs(list(range(self.area.count())))
 
+    def is_busy(self) -> bool:
+        """正在恢复会话或分片载入时换库会丢状态，调用方据此拦截。"""
+        return self._restoring or bool(self._stream_tasks)
+
+    def prepare_library_switch(self) -> bool:
+        """换库前把当前标签存进旧库并静默关闭；返回是否允许切换。"""
+        if self.is_busy():
+            return False
+        self.persist_session()
+        # 会话刚写进旧库，关闭时不能再逐行删除，否则切回来就恢复不到标签。
+        self._close_tabs(
+            list(range(self.area.count())), ask=False, drop_session_rows=False
+        )
+        return True
+
     def _on_tab_action(self, index: int, action: str) -> None:
         if action == "save":
             self.area.setCurrentIndex(index)
@@ -1163,8 +1178,14 @@ class EditorController(QObject):
             block = block.next()
         return "\n".join(lines)
 
-    def _close_tabs(self, indices: list[int]) -> None:
-        """批量关闭共用一次确认；未保存标签可全部保存、全部放弃或取消。"""
+    def _close_tabs(
+        self,
+        indices: list[int],
+        *,
+        ask: bool = True,
+        drop_session_rows: bool = True,
+    ) -> None:
+        """批量关闭共用一次确认；换库时可跳过确认并保留刚写入的会话。"""
         editors: list[EditorWidget] = []
         for index in indices:
             widget = self.area.widget(index)
@@ -1174,7 +1195,7 @@ class EditorController(QObject):
             return
 
         unsaved = [editor for editor in editors if self._is_unsaved(editor)]
-        if unsaved:
+        if ask and unsaved:
             titles = [
                 self.area.tab_title(editor)
                 or (editor.document_state.path.name if editor.document_state.path else "未命名")
@@ -1204,7 +1225,7 @@ class EditorController(QObject):
             for editor in editors:
                 self._sync_finder_comment(editor)
                 row_id = self._session_row_ids.pop(editor, None)
-                if row_id is not None:
+                if row_id is not None and drop_session_rows:
                     session_store.delete_tab(row_id)
                 self._tracked_editors.discard(editor)
                 self._chapter_models.pop(editor, None)
