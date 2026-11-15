@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
     next_tab_requested = Signal()
     previous_tab_requested = Signal()
     close_buttons_always_changed = Signal(bool)
+    dock_widths_changed = Signal(int, int)
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -99,14 +100,11 @@ class MainWindow(QMainWindow):
         self._sync_lock_shadow()
         self.statusBar().addPermanentWidget(self.lock_button)
 
+        self._dock_widths = (METRICS.library_width, METRICS.library_width)
         self._build_shelf()
         self._build_sidebar()
         # 左右两栏宽度统一，避免一侧宽一侧窄把正文挤得不对称。
-        self.resizeDocks(
-            [self.shelf, self.sidebar],
-            [METRICS.library_width, METRICS.library_width],
-            Qt.Orientation.Horizontal,
-        )
+        self._resize_docks()
         self._docks_sized = False
         self._build_menu()
 
@@ -119,11 +117,28 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._resize_docks)
 
     def _resize_docks(self) -> None:
+        shelf_width, sidebar_width = self._dock_widths
         self.resizeDocks(
             [self.shelf, self.sidebar],
-            [METRICS.library_width, METRICS.library_width],
+            [shelf_width, sidebar_width],
             Qt.Orientation.Horizontal,
         )
+
+    def set_side_widths(self, shelf_width: int, sidebar_width: int) -> None:
+        self._dock_widths = (shelf_width, sidebar_width)
+        self._resize_docks()
+
+    def closeEvent(self, event) -> None:
+        # 拖动后的宽度只在关闭时落盘，避免拖动过程中反复写设置；
+        # 收起状态下保留上次宽度，不然存下来的是 0。
+        shelf_width = (
+            self.shelf.width() if self.shelf.isVisible() else self._dock_widths[0]
+        )
+        sidebar_width = (
+            self.sidebar.width() if self.sidebar.isVisible() else self._dock_widths[1]
+        )
+        self.dock_widths_changed.emit(shelf_width, sidebar_width)
+        super().closeEvent(event)
 
     def set_book_title(self, book: Book | None) -> None:
         if book is None:

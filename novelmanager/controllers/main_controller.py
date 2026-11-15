@@ -10,6 +10,7 @@ from novelmanager.services import settings_store
 from novelmanager.services.tidy_rules import SEARCH_RULES
 from novelmanager.views import theme
 from novelmanager.views.main_window import MainWindow
+from novelmanager.views.theme import METRICS
 
 
 class MainController:
@@ -36,6 +37,10 @@ class MainController:
         self.window.close_buttons_always_changed.connect(
             settings_store.set_always_show_close_buttons
         )
+        self.window.set_side_widths(
+            *settings_store.side_widths(METRICS.library_width)
+        )
+        self.window.dock_widths_changed.connect(settings_store.set_side_widths)
         app = QApplication.instance()
         if isinstance(app, QApplication):
             app.styleHints().colorSchemeChanged.connect(
