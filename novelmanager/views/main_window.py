@@ -1,6 +1,6 @@
 """主窗口：承载编辑器区域、查找替换面板与菜单。"""
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -107,7 +107,23 @@ class MainWindow(QMainWindow):
             [METRICS.library_width, METRICS.library_width],
             Qt.Orientation.Horizontal,
         )
+        self._docks_sized = False
         self._build_menu()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # show 之前设置的分栏宽度会在首次布局时被内容 sizeHint 覆盖，
+        # 表现为一侧保持 320、另一侧被压成最小值；显示后再校正一次。
+        if not self._docks_sized:
+            self._docks_sized = True
+            QTimer.singleShot(0, self._resize_docks)
+
+    def _resize_docks(self) -> None:
+        self.resizeDocks(
+            [self.shelf, self.sidebar],
+            [METRICS.library_width, METRICS.library_width],
+            Qt.Orientation.Horizontal,
+        )
 
     def set_book_title(self, book: Book | None) -> None:
         if book is None:
