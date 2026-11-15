@@ -86,6 +86,7 @@ class LibraryController(QObject):
         self.tag_panel.book_activated.connect(self._open_book)
         self.tag_panel.refresh_requested.connect(self._on_tag_refresh)
         self.tag_panel.rating_changed.connect(self.set_rating)
+        self.tag_panel.tag_rating_changed.connect(self.set_tag_rating)
         self.tag_panel.tag_selected.connect(self.show_tag_books)
         # 切到历史／追更时再读库，保证刚打开过的书和最新标签能及时出现。
         self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -210,10 +211,16 @@ class LibraryController(QObject):
             self.show_tag_books(tag)
 
     def reload_tags(self) -> int:
-        """标签与数量直接来自数据库；打开新书后标签可能变化，随列表一起刷新。"""
-        counts = book_repository.list_tag_counts()
-        self.tag_panel.set_tags(counts)
-        return len(counts)
+        """标签、数量与标签评分直接来自数据库；打开新书后标签可能变化，随列表一起刷新。"""
+        tags = book_repository.list_tags()
+        self.tag_panel.set_tags(tags)
+        return len(tags)
+
+    def set_tag_rating(self, tag: str, rating: int) -> None:
+        """标签评分只进数据库，不写正文；改完按新评分重排标签列表。"""
+        book_repository.set_tag_rating(tag, rating)
+        self.reload_tags()
+        self.window.statusBar().showMessage(f"「{tag}」评分为 {rating} 星", 3000)
 
     def show_tag_books(self, tag: str) -> int:
         books = book_repository.list_books_by_tag(tag)

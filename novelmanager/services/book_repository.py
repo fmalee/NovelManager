@@ -234,16 +234,40 @@ def list_all_books() -> list[Book]:
     return [_row_to_book(row) for row in rows]
 
 
-def list_tag_counts() -> list[tuple[str, int]]:
-    """统计库中出现过的标签与书目数量：数量多的在前，同数量按名称排。"""
+def list_tags() -> list[tuple[str, int, int]]:
+    """标签、书目数量与标签自身的评分；按评分高低、再按数量、最后按名称排序。
+
+    标签评分独立于书籍评分，单独存在 tag_ratings 表；没有评分的标签按 0 分参与排序。
+    """
     with _connection() as conn:
         rows = conn.execute("SELECT tags FROM books").fetchall()
+        rated = {
+            row["tag"]: int(row["rating"])
+            for row in conn.execute("SELECT tag, rating FROM tag_ratings")
+        }
     counts: dict[str, int] = {}
     for row in rows:
         for tag in row["tags"].split(" "):
             if tag:
                 counts[tag] = counts.get(tag, 0) + 1
-    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    entries = [(tag, count, rated.get(tag, 0)) for tag, count in counts.items()]
+    entries.sort(key=lambda item: (-item[2], -item[1], item[0]))
+    return entries
+
+
+def set_tag_rating(tag: str, rating: int) -> None:
+    """标签没有记录时插入、有则更新，0 分也保留一行以免反复插入。"""
+    rating = max(0, min(5, rating))
+    with _connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO tag_ratings (tag, rating) VALUES (?, ?)
+            ON CONFLICT(tag) DO UPDATE SET
+                rating = excluded.rating,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (tag, rating),
+        )
 
 
 def list_books_by_tag(tag: str) -> list[Book]:
