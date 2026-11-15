@@ -231,31 +231,42 @@ class MainWindow(QMainWindow):
         self.chapter_panel = ChapterPanel(self)
         self.bookmark_panel = BookmarkPanel(self)
 
-        body = QWidget(self)
-        body.setObjectName("sidebarBody")
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.chapter_panel, 3)
-        layout.addWidget(self.bookmark_panel, 1)
-        # 书签通常不多，但也不能被章节挤成一条。
-        self.bookmark_panel.setMinimumHeight(METRICS.bookmark_min_height)
+        # 与左侧书库一致，章节与书签改为同一块侧栏里的两个标签页，不再上下分栏。
+        self.sidebar_tabs = QTabWidget(self)
+        self.sidebar_tabs.addTab(self.chapter_panel, "章节")
+        self.sidebar_tabs.addTab(self.bookmark_panel, "书签")
 
         self.sidebar = QDockWidget("章节与书签", self)
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
         self.sidebar.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         self.sidebar.setTitleBarWidget(QWidget())
-        self.sidebar.setWidget(body)
+        self.sidebar.setWidget(self.sidebar_tabs)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.sidebar)
 
-        # 侧栏上方的标题条信息与面板小标题重复，收进章节标题行，只保留收起按钮。
+        # 收起按钮放到标签栏右端，与左侧书库的收起按钮位置一致。
         self.collapse_sidebar_button = self._make_collapse_button("收起侧栏", "»")
         self.collapse_sidebar_button.clicked.connect(self.sidebar.hide)
-        self.chapter_panel.add_header_widget(self.collapse_sidebar_button)
+        self.sidebar_tabs.setCornerWidget(
+            self.collapse_sidebar_button, Qt.Corner.TopRightCorner
+        )
+        self.chapter_panel.count_changed.connect(self._sync_sidebar_tab_titles)
+        self.bookmark_panel.count_changed.connect(self._sync_sidebar_tab_titles)
+        self._sync_sidebar_tab_titles()
 
         self.sidebar_expand_button.clicked.connect(self.sidebar.show)
         self.sidebar.visibilityChanged.connect(self._sync_expand_buttons)
+
+    def _sync_sidebar_tab_titles(self) -> None:
+        """数量放进标签标题，空时只显示名称，避免出现「章节（0）」。"""
+        chapter_count = self.chapter_panel.count()
+        bookmark_count = self.bookmark_panel.count()
+        self.sidebar_tabs.setTabText(
+            0, f"章节（{chapter_count}）" if chapter_count else "章节"
+        )
+        self.sidebar_tabs.setTabText(
+            1, f"书签（{bookmark_count}）" if bookmark_count else "书签"
+        )
 
     def _make_expand_button(self, tooltip: str) -> QToolButton:
         """收起侧栏后留在窗口边缘的展开按钮，样式接近搜索入口。"""

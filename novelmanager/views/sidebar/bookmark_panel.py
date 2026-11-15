@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
 
 from novelmanager.models.bookmark import Bookmark
 from novelmanager.views.theme import METRICS, colors_for_palette
-from novelmanager.views.widgets.section_title import SectionTitle
 
 # 删除图标的点击热区：与委托绘制的图标位置保持一致。
 _ICON_SIZE = 16
@@ -153,11 +152,12 @@ class _BookmarkList(QListWidget):
 class BookmarkPanel(QWidget):
     remove_requested = Signal(int)
     bookmark_activated = Signal(int)
+    count_changed = Signal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self._count = 0
 
-        self.title = SectionTitle("书签", self)
         self.list = _BookmarkList(self)
         self.list.setObjectName("bookmarkList")
         self.list.setUniformItemSizes(True)
@@ -179,20 +179,23 @@ class BookmarkPanel(QWidget):
             METRICS.panel_padding,
         )
         layout.setSpacing(METRICS.gap_s)
-        layout.addWidget(self.title)
         layout.addWidget(self.list, 1)
 
         self.list.itemClicked.connect(self._emit_activation)
         self.list.itemActivated.connect(self._emit_activation)
         self.list.remove_clicked.connect(self.remove_requested.emit)
 
+    def count(self) -> int:
+        return self._count
+
     def set_bookmarks(
         self,
         bookmarks: list[Bookmark],
         summaries: dict[int, str] | None = None,
     ) -> None:
-        """summaries 以行号为键，作为条目的第二行摘要。"""
-        self.title.setText(f"书签（{len(bookmarks)}）" if bookmarks else "书签")
+        """summaries 以行号为键，作为条目的第二行摘要；数量经信号交给外层标签页。"""
+        self._count = len(bookmarks)
+        self.count_changed.emit(self._count)
         self.list.clear()
         if not bookmarks:
             placeholder = QListWidgetItem("暂无书签")

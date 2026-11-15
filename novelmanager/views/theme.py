@@ -61,7 +61,6 @@ class Metrics:
     book_row_height: int = 56
     list_star_width: int = 14
     bookmark_row_height: int = 40
-    bookmark_min_height: int = 140
     # 标签关闭按钮：槽位宽度含与标签右边缘的内边距，图标画在槽位左侧的方形点击区内。
     # 视觉上只有一个小叉，点击区保持 24×20，避免变小后难点。
     tab_close_slot: int = 24
@@ -367,7 +366,6 @@ QLabel[role="sectionTitle"] {
     font-weight: 600;
 }
 QWidget#metadataBar { background: $panel; border-top: 1px solid $border; }
-QWidget#sidebarBody { background: $window; }
 QDialog#commandPalette { background: $panel; border: 1px solid $border; }
 QDialog#commandPalette QLineEdit { padding: 8px 12px; font-size: ${font_title}px; }
 """
