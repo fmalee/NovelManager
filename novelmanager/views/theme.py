@@ -235,12 +235,20 @@ QTabBar::tab {
     border-bottom: none;
     padding: 5px ${tab_padding_x}px;
     margin: 2px 2px 0 2px;
-    border-radius: ${radius}px ${radius}px 0 0;
+    /* 四角圆角简写在 Qt 里四个角都会生效，底角必须单独置零，否则当前标签底部内收。 */
+    border-top-left-radius: ${radius}px;
+    border-top-right-radius: ${radius}px;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
     font-size: ${font_base}px;
     min-height: ${tab_min_height}px;
 }
 QTabBar#editorTabs { border-bottom: 1px solid $border; }
-QTabBar#editorTabs::tab { min-width: $tab_min_width; }
+/* 编辑器标签紧邻排列：左右不留外边距，当前标签的外展圆弧才能贴住标签侧边。 */
+QTabBar#editorTabs::tab { min-width: $tab_min_width; margin: 2px 0 0 0; }
+/* 首尾标签留出圆弧的落点，否则首尾标签的外展圆弧会被标签栏边界裁掉。 */
+QTabBar#editorTabs::tab:first { margin-left: ${tab_flare}px; }
+QTabBar#editorTabs::tab:last { margin-right: ${tab_flare}px; }
 /* 两侧栏的标签条：标题后还要放小号数量，左右内边距收窄，三个标签才不会挤到出滚动箭头。 */
 QTabBar#sideTabs::tab { padding: 5px ${side_tab_padding_x}px; }
 QTabBar#editorTabs::tab:selected {

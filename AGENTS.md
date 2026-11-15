@@ -132,7 +132,7 @@ NovelManager/
 
 - 视觉走「现代阅读风」：浅色为暖米白底、柔和棕调强调色，深色偏蓝灰；圆角 6～10px，靠留白与描边分层，不用生硬的方框。
 - 颜色、间距、圆角、字号只在 `views/theme.py` 的 `LIGHT_COLORS`／`DARK_COLORS` 与 `METRICS` 中定义，视图里不得再写死颜色与边距；自绘控件用 `colors_for_palette()` 取同一套 token。
-- 尺度基准：间距取 8～12px 级，控件高 30px，标签栏 token 34px（原生渲染 33px，左栏／右栏／编辑器三处底边对齐；通用标签补 1px 透明边框、`tab_min_height` 取 `tab_height - 14`，否则编辑器关闭按钮会把标签撑高 2～3px），单标签最小宽 90px（标题左右内边距 10px，标题短时不再被撑出大片空白），当前标签底边处有 8px 的向外展开圆弧（`METRICS.tab_flare`，由 `EditorTabBar._paint_current_flare` 补画，QSS 画不了这种凹角），列表行高 30px，书籍条目 56px（两行：书名 + 评分、作者 + 字数 + 最近阅读），书签条目 40px（两行：行号 + 摘要），面板内边距 12px，图标按钮点击区不小于 24px。
+- 尺度基准：间距取 8～12px 级，控件高 30px，标签栏 token 34px（原生渲染 33px，左栏／右栏／编辑器三处底边对齐；通用标签补 1px 透明边框、`tab_min_height` 取 `tab_height - 14`，否则编辑器关闭按钮会把标签撑高 2～3px），单标签最小宽 90px（标题左右内边距 10px，标题短时不再被撑出大片空白），编辑器标签左右不留外边距、首尾标签各留 8px 给圆弧落点，当前标签底边处有 8px 的向外展开圆弧（`METRICS.tab_flare`，由 `EditorTabBar._paint_current_flare` 补画，QSS 画不了这种凹角），列表行高 30px，书籍条目 56px（两行：书名 + 评分、作者 + 字数 + 最近阅读），书签条目 40px（两行：行号 + 摘要），面板内边距 12px，图标按钮点击区不小于 24px。
 - 左右两栏（书库、章节与书签）宽度一致，统一取 `METRICS.library_width`；两侧都用标签页：左栏书架／追更／标签／评分，右栏章节／书签／历史。右栏的「章节」页里，章节占上方三分之二、本书书签固定在下三分之一；「书签」页按书分组列出整个书库的书签，同一本书的书签合并成一组，切走章节页时本书书签一并隐藏；「历史」页按最近阅读倒序列出有阅读记录的书。数量不并进标题文字，而是用 `role="tabCount"` 的小号字（`METRICS.font_tab_count` 11px、次要色）挂在右侧栏标签的右侧，只写数字、不加括号（标题与数量靠字号与颜色区分），右侧留 `METRICS.gap_s` 内边距避免数字贴住标签右缘，为 0 时移除按钮、只显示名称；本书书签的小节标题仍带数量（「本书书签（n）」）。两侧栏的标签条 objectName 为 `sideTabs`，左右内边距取更窄的 `METRICS.side_tab_padding_x`（10px），三个标签加数量后仍能落在 320px 栏宽内、不出现滚动箭头。收起按钮作为 `QTabWidget` 的角部件放在标签栏右端。用户拖动后的两栏宽度在关闭时写入设置（夹在 160～640），启动时恢复；收起状态关闭则保留上次宽度。
 - 历史／追更／标签／评分书籍列表采用两行单列，书名优先、评分置于首行右侧；用自绘委托承载大量书目，不逐行嵌控件。
 - 所有评分入口（元数据栏、书目行内星星、标签页星星、评分页筛选星星）共用 `views/widgets/star_rating.py` 的 `RatingClickTracker`：同一目标、同一分数在系统双击间隔之外再点一次即归零取消，快速双击只算一次点击；已有评分的第一次点击只重申该分数，不会直接清零。标签页改分后会整块重建列表，手势状态按标签保存在控件之外，重建后仍能识别「再点同分」。
@@ -257,6 +257,8 @@ NovelManager/
 ### 已知坑与既定解法
 
 - macOS 下 `QTabBar.setDocumentMode(True)` 会让标签栏底座按系统外观原生绘制，切回浅色主题仍残留深色条：已关闭 documentMode，背景交给 QSS；原生关闭按钮同样不跟主题且会画到标签外，改为 `EditorTabBar` 自绘按钮，位置用 `ReadingStyle` 的 `SH_TabBar_CloseButtonPosition` 固定到右侧。
+- QSS 的 `border-radius: 8px 8px 0 0` 四值简写在 Qt 里四个角都会生效，选中标签的底角被圆成内收弧，看起来像悬浮卡片：底角必须用 `border-bottom-left-radius: 0`／`border-bottom-right-radius: 0` 单独置零，再由 `EditorTabBar._paint_current_flare` 补画向两侧展开的四分之一圆。
+- 编辑器标签现在左右不留外边距（`QTabBar#editorTabs::tab`），否则外展圆弧与标签主体之间会露出 2px 标签栏底色，看起来像两条独立的内弧；首尾标签用 `:first`／`:last` 各留 `METRICS.tab_flare` 外边距给圆弧落点，否则首尾标签的外侧圆弧会被标签栏边界裁掉，`_paint_current_flare` 里按「首标签左缩、尾标签右缩 `tab_flare`」取标签主体的实际左右边。
 - 当前标签的向外展开圆弧画在标签矩形之外，而 QTabBar 切换当前页或悬停时只重绘相关标签的矩形，旧弧线会残留：`EditorTabBar._update_close_buttons` 在按钮可见性变化后整体 `update()` 一次，圆弧随之重画。
 - `QKeySequence("Ctrl+PageDown")` 解析为空串，必须写 `"Ctrl+PgDown"`／`"Ctrl+PgUp"`；macOS 上 Qt 把 Ctrl 映射为 Command、Alt 映射为 Option，所以 `Cmd+Option+←/→` 在代码里写作 `Ctrl+Alt+...`，PgUp/PgDn 保留为附加快捷键。
 - 给全文套行距（`mergeBlockFormat`）会被计入文档修改：载入、分片载入与整体替换后都显式复位 `setModified(False)` 并按需清空撤销栈，否则刚打开的书会被标成未保存。分片追加同样会短暂置位 modified，表现为标签上闪一下黑点，因此 `append_stream_chunk` 每次追加后立即复位，`_apply_tab_text` 在载入期间也不画黑点。
