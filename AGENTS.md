@@ -81,9 +81,9 @@ NovelManager/
 │   │   │   └── bookmark_panel.py   # 书签侧栏
 │   │   ├── library/
 │   │   │   ├── shelf_panel.py      # 书架文件树：目录惰性展开，只列目录与 TXT 文件名
-│   │   │   ├── book_list_panel.py  # 历史／追更的平铺列表
-│   │   │   ├── tag_panel.py        # 标签页：标签统计与按标签列书
-│   │   │   └── star_rating.py      # 书架列表的五星评分绘制委托
+│   │   │   ├── book_item_delegate.py # 两行书籍条目与五星评分绘制委托
+│   │   │   ├── book_list_panel.py  # 历史／追更／标签书籍的两行单列列表
+│   │   │   └── tag_panel.py        # 标签页：标签统计与按标签列书
 │   │   ├── palette/
 │   │   │   └── command_palette.py  # Command Palette 检索与打开
 │   │   ├── dialogs/
@@ -119,7 +119,8 @@ NovelManager/
 
 - 视觉走「现代阅读风」：浅色为暖米白底、柔和棕调强调色，深色偏蓝灰；圆角 6～10px，靠留白与描边分层，不用生硬的方框。
 - 颜色、间距、圆角、字号只在 `views/theme.py` 的 `LIGHT_COLORS`／`DARK_COLORS` 与 `METRICS` 中定义，视图里不得再写死颜色与边距；自绘控件用 `colors_for_palette()` 取同一套 token。
-- 尺度基准：间距取 8～12px 级，控件高 30px，标签栏 34px 且单标签最小宽 120px，列表行高 30px，书签条目 40px（两行：行号 + 摘要），面板内边距 12px，图标按钮点击区不小于 24px。
+- 尺度基准：间距取 8～12px 级，控件高 30px，标签栏 34px 且单标签最小宽 120px，列表行高 30px，书籍条目 56px（两行：书名 + 评分、作者 + 字数 + 最近阅读），书签条目 40px（两行：行号 + 摘要），面板内边距 12px，图标按钮点击区不小于 24px。
+- 历史／追更／标签书籍列表采用两行单列，书名优先、评分置于首行右侧；用自绘委托承载大量书目，不逐行嵌控件。
 - 左右两栏（书库、章节与书签）宽度一致，统一取 `METRICS.library_width`；右侧栏不再单独占一条标题栏，「章节（n）」标题行右侧放收起按钮。
 - 编辑器标签关闭按钮默认常驻，可在「视图 → 始终显示标签关闭按钮」关闭（状态由 `settings_store` 持久化）；关闭后仅悬停或选中时显示。
 - 正文排版以长时间阅读为准：字体族、字号 15pt、行距 150%、页边距 20px 由 `views/theme.py` 的 `READING_*` 常量定义，`editor_widget.py` 只引用。

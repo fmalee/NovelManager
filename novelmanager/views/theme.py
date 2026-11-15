@@ -58,6 +58,8 @@ class Metrics:
     tab_height: int = 34
     tab_min_width: int = 120
     row_height: int = 30
+    book_row_height: int = 56
+    list_star_width: int = 14
     bookmark_row_height: int = 40
     bookmark_min_height: int = 140
     # 标签关闭按钮：槽位宽度含与标签右边缘的内边距，图标画在槽位左侧的方形点击区内。

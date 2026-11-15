@@ -1,4 +1,4 @@
-"""历史与追更列表：平铺展示数据库记录，复用书架的打开与评分交互。"""
+"""历史、追更与标签书籍列表：两行展示数据库记录，复用打开与评分交互。"""
 
 from pathlib import Path
 
@@ -16,47 +16,47 @@ from PySide6.QtWidgets import (
 )
 
 from novelmanager.models.shelf_model import ShelfEntry
-from novelmanager.views.library.star_rating import (
+from novelmanager.views.library.book_item_delegate import (
+    BOOK_ID_ROLE,
+    METADATA_ROLE,
     RATING_ROLE,
-    STAR_WIDTH,
-    StarRatingDelegate,
+    BookItemDelegate,
 )
 from novelmanager.views.theme import METRICS
 from novelmanager.views.widgets.section_title import make_secondary
 
-_BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
 _PATH_ROLE = Qt.ItemDataRole.UserRole + 1
-_RATING_COLUMN = 3
-_TIME_COLUMN = 4
 
 
 def format_read_time(value: str | None) -> str:
     """只展示到分钟：最近阅读时间用于排序与粗粒度回顾，秒没有意义。"""
     if not value:
-        return "—"
+        return "未读"
     return value[:16]
 
 
+def format_word_count(value: int) -> str:
+    """侧栏只保留紧凑数量，完整数字放在条目的提示里。"""
+    if value >= 10000:
+        return f"{value / 10000:.1f}万字"
+    return f"{value}字"
+
+
 class BookListTree(QTreeWidget):
-    """平铺列表；回车与双击都能打开选中的书。"""
+    """两行单列的书籍列表；回车与双击都能打开选中的书。"""
 
     book_activated = Signal(object)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setColumnCount(5)
-        self.setHeaderLabels(["名称", "作者", "字数", "评分", "最近阅读"])
+        self.setColumnCount(1)
+        self.setHeaderHidden(True)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.setColumnWidth(_RATING_COLUMN, STAR_WIDTH * 5 + 8)
-        header = self.header()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(_RATING_COLUMN, QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(_TIME_COLUMN, QHeaderView.ResizeMode.ResizeToContents)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.itemDoubleClicked.connect(self._emit_activation)
 
     def keyPressEvent(self, event) -> None:
@@ -65,7 +65,7 @@ class BookListTree(QTreeWidget):
             return
         super().keyPressEvent(event)
 
-    def _emit_activation(self, item: QTreeWidgetItem | None) -> None:
+    def _emit_activation(self, item: QTreeWidgetItem | None, _column: int = 0) -> None:
         if item is None:
             return
         path = item.data(0, _PATH_ROLE)
@@ -89,8 +89,8 @@ class BookListPanel(QWidget):
         self._empty_text = empty_text
 
         self.tree = BookListTree(self)
-        self.rating_delegate = StarRatingDelegate(self)
-        self.tree.setItemDelegateForColumn(_RATING_COLUMN, self.rating_delegate)
+        self.book_delegate = BookItemDelegate(self.tree)
+        self.tree.setItemDelegate(self.book_delegate)
 
         self.status_label = QLabel("", self)
         self.status_label.setWordWrap(True)
@@ -122,32 +122,31 @@ class BookListPanel(QWidget):
 
         self.refresh_button.clicked.connect(self.refresh_requested.emit)
         self.tree.book_activated.connect(self.book_activated.emit)
-        self.rating_delegate.rating_selected.connect(self._on_rating_selected)
+        self.book_delegate.rating_selected.connect(self._on_rating_selected)
 
     def set_books(self, entries: list[ShelfEntry]) -> None:
         self.tree.clear()
         self._items_by_book_id.clear()
         for entry in entries:
             book = entry.book
-            item = QTreeWidgetItem(
-                self.tree,
-                [
-                    book.title or entry.path.stem,
+            title = book.title or entry.path.stem
+            metadata = " · ".join(
+                (
                     book.author or "佚名",
-                    f"{book.word_count:,}",
-                    "",
+                    format_word_count(book.word_count),
                     format_read_time(book.last_read_at),
-                ],
+                )
             )
-            item.setData(0, _BOOK_ID_ROLE, book.book_id)
+            item = QTreeWidgetItem(self.tree, [title])
+            item.setData(0, BOOK_ID_ROLE, book.book_id)
             item.setData(0, _PATH_ROLE, str(entry.path))
-            item.setToolTip(0, str(entry.path))
-            item.setToolTip(1, book.author)
-            item.setToolTip(2, f"{book.word_count} 字")
-            item.setToolTip(_RATING_COLUMN, "点击星星评分")
-            item.setToolTip(_TIME_COLUMN, book.last_read_at or "尚未阅读")
-            item.setData(_RATING_COLUMN, _BOOK_ID_ROLE, book.book_id)
-            item.setData(_RATING_COLUMN, RATING_ROLE, book.rating)
+            item.setData(0, RATING_ROLE, book.rating)
+            item.setData(0, METADATA_ROLE, metadata)
+            item.setToolTip(
+                0,
+                f"{title}\n{book.author or '佚名'} · {book.word_count:,} 字 · "
+                f"{format_read_time(book.last_read_at)}\n{entry.path}",
+            )
             self._items_by_book_id[int(book.book_id)] = item
 
         self.status_label.setText(f"共 {len(entries)} 本" if entries else self._empty_text)
@@ -155,7 +154,7 @@ class BookListPanel(QWidget):
     def set_rating_display(self, book_id: int, rating: int) -> None:
         item = self._items_by_book_id.get(book_id)
         if item is not None:
-            item.setData(_RATING_COLUMN, RATING_ROLE, rating)
+            item.setData(0, RATING_ROLE, rating)
 
     def book_count(self) -> int:
         return len(self._items_by_book_id)
