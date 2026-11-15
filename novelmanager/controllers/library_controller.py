@@ -60,9 +60,8 @@ class LibraryController(QObject):
         self._root: Path | None = root.resolve() if root is not None else None
         self._scan_thread: _ScanThread | None = None
 
-        self.panel.refresh_requested.connect(self.reload)
+        self.panel.refresh_requested.connect(self.refresh_tree)
         self.panel.book_activated.connect(self._open_book)
-        self.panel.rating_changed.connect(self.set_rating)
         window.shelf_open_requested.connect(self.choose_root)
 
         for panel in (self.history_panel, self.following_panel):
@@ -87,14 +86,14 @@ class LibraryController(QObject):
     def _restore_root(self) -> None:
         root = self._root
         if root is None:
-            self.panel.set_books(None, [])
+            self.panel.set_root(None)
             return
-        self.panel.set_root(root)
         if not root.is_dir():
-            self.panel.clear_books("书架目录不存在，请重新选择或检查目录是否被移动")
+            self.panel.clear_tree("书架目录不存在，请重新选择或检查目录是否被移动")
             self.window.statusBar().showMessage(f"书架目录不存在：{root}", 6000)
             return
-        self.reload()
+        # 启动时直接铺出目录树；元数据沿用上次扫描结果，不在启动时重扫全库。
+        self.panel.set_root(root)
 
     def choose_root(self) -> None:
         start = (
@@ -107,6 +106,7 @@ class LibraryController(QObject):
             return
         self._root = Path(chosen).resolve()
         settings_store.set_library_root(self._root)
+        # 换目录先铺出目录树，扫描只负责后台补元数据，不挡界面。
         self.panel.set_root(self._root)
         # 换目录时先停掉旧扫描，避免旧目录的结果写进新书架。
         self.stop_scan()
@@ -115,7 +115,7 @@ class LibraryController(QObject):
     def start_scan(self) -> None:
         root = self._root
         if root is None or not root.is_dir():
-            self.panel.clear_books("书架目录不存在，请重新选择")
+            self.panel.clear_tree("书架目录不存在，请重新选择")
             return
         if self._scan_thread is not None and self._scan_thread.isRunning():
             return
@@ -138,16 +138,17 @@ class LibraryController(QObject):
         thread.stop()
         thread.wait(2000)
 
-    def reload(self) -> int:
-        """只从数据库读取当前根目录下的记录，不访问磁盘。"""
+    def refresh_tree(self) -> None:
+        """只重读当前目录树，不访问数据库，也不触发全库扫描。"""
         root = self._root
         if root is None:
-            self.panel.set_books(None, [])
-            return 0
-        books = book_repository.list_books_under(root)
-        entries = self._entries(books)
-        self.panel.set_books(root, entries)
-        return len(entries)
+            self.panel.set_root(None)
+            return
+        if not root.is_dir():
+            self.panel.clear_tree("书架目录不存在，请重新选择")
+            return
+        self.panel.set_root(root)
+        self.window.statusBar().showMessage("已刷新书架目录", 3000)
 
     def refresh_lists(self) -> None:
         self.reload_history()
@@ -211,9 +212,8 @@ class LibraryController(QObject):
 
     def set_rating(self, book_id: int, rating: int) -> None:
         book_repository.set_rating(book_id, rating)
-        # 同一本书可能同时出现在书架与两个列表里，逐处更新显示。
+        # 同一本书可能同时出现在历史、追更与标签列表里，逐处更新显示。
         for panel in (
-            self.panel,
             self.history_panel,
             self.following_panel,
             self.tag_panel,
@@ -229,11 +229,9 @@ class LibraryController(QObject):
         if self.sender() is not self._scan_thread:
             return
         self.panel.set_busy(False)
-        total = self.reload()
+        self.panel.show_status(f"共 {count} 本")
         self.refresh_lists()
-        self.window.statusBar().showMessage(
-            f"扫描完成：入库 {count} 本，书架共 {total} 本", 6000
-        )
+        self.window.statusBar().showMessage(f"扫描完成：共 {count} 本", 6000)
 
     def _on_scan_failed(self, message: str) -> None:
         if self.sender() is not self._scan_thread:
