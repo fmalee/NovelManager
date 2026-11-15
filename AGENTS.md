@@ -57,7 +57,7 @@ NovelManager/
 │   │   ├── metadata_parser.py   # 名称／作者／标签解析
 │   │   ├── metadata_writer.py   # 元数据写回正文：计算最小替换区间
 │   │   ├── chapter_parser.py    # 章节提取
-│   │   ├── finder_comment.py    # 关闭文件时把「主题」写入 Finder 注释
+│   │   ├── finder_metadata.py   # Finder／Path Finder 元数据：注释与星级评分读写
 │   │   ├── tidy.py              # 一键整理流程
 │   │   ├── tidy_rules.py        # 可追加的正则整理规则与内置搜索正则
 │   │   ├── search.py            # 正则编译、查找下一个／上一个与全部替换
@@ -147,8 +147,8 @@ NovelManager/
   - 名称：取正文前两行书名号内的内容，未发现则用文件名。
   - 作者：取正文前十行 `作者：` 前缀后的内容，未发现则用「佚名」。
   - 标签：取正文前十行 `主题：` 前缀后的内容，未发现则用所在目录名；展示时空格分隔，写回文本时用逗号分隔。
-  - 评分：5 分制。
-- 元数据编辑写回：书名／作者／标签改动先写正文前 10 行（缺失时按「书名 → 作者 → 标签」顺序补行），再同步数据库；写回采用一次最小区间替换，保留撤销栈并按位移还原光标，同时触发未保存标记。评分只写数据库、不改正文。
+  - 评分：5 分制，与文件的 `com.apple.metadata:kMDItemStarRating`（Finder／Path Finder 的星级）双向同步：扫描或打开文本时以文件元数据为准写入数据库，没有属性按 0 分；库内改评分时同时写回文件元数据。
+- 元数据编辑写回：书名／作者／标签改动先写正文前 10 行（缺失时按「书名 → 作者 → 标签」顺序补行），再同步数据库；写回采用一次最小区间替换，保留撤销栈并按位移还原光标，同时触发未保存标记。评分不改正文，只写数据库与文件的星级元数据。
 - 关闭文件（关闭标签或退出应用）时，把正文前十行 `主题：` 之后的原文写入 macOS Finder 注释（`com.apple.metadata:kMDItemFinderComment`，二进制 plist 编码，用 `xattr -w -x` 写入）；没有 `主题：` 或内容为空时跳过，不改动已有注释。读取只取文档前十个块，不复制全文。
 - 最近阅读时间存于 `books.last_read_at`（本地时间、秒级）：打开书籍立即写入，阅读位置变化用 60 秒防抖合并写入；旧库启动时自动补列。
 - 数据库仅用于展示与快速检索；打开文本后以文本内容为准，并回写更新数据库记录。
@@ -213,8 +213,9 @@ NovelManager/
 - 会话与草稿：重启恢复标签顺序、未保存草稿、阅读进度与最近阅读时间（后两者防抖写库）。
 - 管理：左栏书架（资源管理器式文件树，目录按需展开、只显示目录名与 TXT 文件名，不展示数据库元数据；换目录后立即出树、后台扫描入库）、历史（按最近阅读倒序）、追更（标签精确匹配「追更」）、标签（标签统计与按标签列书），共用同一打开流程。
 - 快速检索：`Cmd/Ctrl+P` 唤出浮层，唤出时只读一次数据库快照，输入防抖后在内存过滤书名／作者／标签。
-- 元数据编辑：标签页下方编辑名称／作者／标签／评分；前三项先写回正文前 10 行再同步数据库，评分只写数据库。
+- 元数据编辑：标签页下方编辑名称／作者／标签／评分；前三项先写回正文前 10 行再同步数据库，评分写数据库并同步文件的星级元数据。
 - Finder 注释：关闭标签或退出应用时，把 `主题：` 后的原文同步到文件的 Finder「注释」；没有主题则略过。
+- 评分同步：扫描与打开文本时读取 `kMDItemStarRating` 覆盖库内评分（无属性记 0），书架或元数据栏改评分时同时写回该属性。
 - 主题与外观：浅色／深色／跟随系统，颜色与尺寸只由 `views/theme.py` 的 token 生成 QPalette 与全局 QSS，自绘控件用 `colors_for_palette()`；跟随系统时监听 `colorSchemeChanged`。
 - 同一文件只开一个标签：所有打开入口统一走 `EditorController.open_path`，用 `book_identity.same_file()` 归一化判断，命中已有标签则切换并保留阅读位置。
 
@@ -229,6 +230,7 @@ NovelManager/
 - 快速打开浮层不能用 `Qt.Popup`：macOS 上 popup 窗口无法成为 key window，键盘事件仍发给编辑器、输入法也不附着到输入框，表现为有标签时点不进输入框且打不出中文，关掉所有标签后才正常；改用 `Qt.Dialog | FramelessWindowHint`，用 `WindowDeactivate` 收起以替代 Popup 的点击外部关闭，并在 `show()` 之后用 `QTimer.singleShot(0, ...)` 再设一次焦点，避免被主窗口的焦点恢复覆盖。
 - 真实窗口截图验证用 `QScreen.grabWindow(window.winId()).toImage()`；对未显示的控件直接 `grab()` 会把透明区画成黑色。
 - 数据库新增列在 `database.initialize()` 的 `_COLUMN_MIGRATIONS` 里增量补齐（如 `books.last_read_at`），建表语句只对新库生效。
+- macOS 的 CPython 没有 `os.getxattr`／`os.setxattr`，读写 Finder／Path Finder 元数据只能走 `xattr` 命令：值用 `-x` 十六进制传入／读出，`kMDItemStarRating` 是二进制 plist 的实数，`kMDItemFinderComment` 是二进制 plist 字符串。
 
 ### 未完成／留待后续
 

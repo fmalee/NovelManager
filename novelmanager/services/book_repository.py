@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from novelmanager.models.book import Book
-from novelmanager.services import metadata_parser
+from novelmanager.services import finder_metadata, metadata_parser
 from novelmanager.services.book_identity import book_key, path_from_identity
 from novelmanager.services.database import connect
 from novelmanager.utils.paths import database_path
@@ -38,10 +38,15 @@ def _find_moved_book(conn, filename: str):
 
 
 def sync_metadata(path: Path, text: str) -> Book:
-    """解析并写库；文件移动后沿用原记录并更新相对路径。"""
+    """解析并写库；文件移动后沿用原记录并更新相对路径。
+
+    评分以 Path Finder／访达的星级元数据为准：有属性就覆盖库内值，
+    没有属性按 0 分记；非 macOS 环境取不到元数据时保留原有评分。
+    """
     metadata = metadata_parser.parse(path, text)
     filename, relative = book_key(path)
     tags = " ".join(metadata.tags)
+    finder_rating = finder_metadata.rating(path)
 
     with _connection() as conn:
         row = conn.execute(
@@ -52,11 +57,14 @@ def sync_metadata(path: Path, text: str) -> Book:
         if row is None:
             moved = _find_moved_book(conn, filename)
             if moved is not None:
+                rating = (
+                    int(moved["rating"]) if finder_rating is None else finder_rating
+                )
                 conn.execute(
                     """
                     UPDATE books
                     SET relative_path = ?, title = ?, author = ?, tags = ?,
-                        word_count = ?, updated_at = CURRENT_TIMESTAMP
+                        word_count = ?, rating = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                     """,
                     (
@@ -65,17 +73,19 @@ def sync_metadata(path: Path, text: str) -> Book:
                         metadata.author,
                         tags,
                         metadata.word_count,
+                        rating,
                         moved["id"],
                     ),
                 )
                 metadata.book_id = int(moved["id"])
-                metadata.rating = int(moved["rating"])
+                metadata.rating = rating
             else:
+                rating = finder_rating or 0
                 cursor = conn.execute(
                     """
                     INSERT INTO books
                         (filename, relative_path, title, author, tags, rating, word_count)
-                    VALUES (?, ?, ?, ?, ?, 0, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         filename,
@@ -83,17 +93,19 @@ def sync_metadata(path: Path, text: str) -> Book:
                         metadata.title,
                         metadata.author,
                         tags,
+                        rating,
                         metadata.word_count,
                     ),
                 )
                 metadata.book_id = int(cursor.lastrowid)
+                metadata.rating = rating
             metadata.relative_path = relative
         else:
-            # 评分由用户维护，打开文本时只同步正文可解析出的字段。
+            rating = int(row["rating"]) if finder_rating is None else finder_rating
             conn.execute(
                 """
                 UPDATE books
-                SET title = ?, author = ?, tags = ?, word_count = ?,
+                SET title = ?, author = ?, tags = ?, word_count = ?, rating = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
@@ -102,22 +114,30 @@ def sync_metadata(path: Path, text: str) -> Book:
                     metadata.author,
                     tags,
                     metadata.word_count,
+                    rating,
                     row["id"],
                 ),
             )
             metadata.book_id = int(row["id"])
-            metadata.rating = int(row["rating"])
+            metadata.rating = rating
 
     return metadata
 
 
 def set_rating(book_id: int, rating: int) -> None:
-    """评分由用户在书架直接修改，写入时限制在 0～5 分。"""
+    """评分由用户在书架直接修改，写入时限制在 0～5 分，并同步文件元数据。"""
     value = min(max(0, rating), 5)
     with _connection() as conn:
+        row = conn.execute(
+            "SELECT filename, relative_path FROM books WHERE id = ?", (book_id,)
+        ).fetchone()
         conn.execute(
             "UPDATE books SET rating = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
             (value, book_id),
+        )
+    if row is not None:
+        finder_metadata.set_rating(
+            path_from_identity(row["filename"], row["relative_path"]), value
         )
 
 

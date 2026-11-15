@@ -30,7 +30,7 @@ from novelmanager.services import (
     book_repository,
     bookmark_repository,
     chapter_parser,
-    finder_comment,
+    finder_metadata,
     metadata_parser,
     metadata_writer,
     search,
@@ -1068,7 +1068,7 @@ class EditorController(QObject):
         topic = metadata_parser.find_topic(self._head_text(editor))
         if not topic:
             return
-        finder_comment.set_comment(path, topic)
+        finder_metadata.set_comment(path, topic)
 
     def _flush_finder_comments(self) -> None:
         """退出应用时标签不会逐个关闭，这里补一遍，效果与关闭标签一致。"""
