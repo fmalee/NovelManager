@@ -143,6 +143,9 @@ class EditorController(QObject):
         self.metadata_bar = window.metadata_bar
         self.chapter_panel = window.chapter_panel
         self.bookmark_panel = window.bookmark_panel
+        self.library_bookmark_panel = window.library_bookmark_panel
+        # 书库书签里点了别的书：先记下要跳的行，等载入完成再定位。
+        self._pending_bookmark_jumps: dict[str, int] = {}
         self._block_counts: dict[EditorWidget, int] = {}
         self._tracked_editors: set[EditorWidget] = set()
         self._dirty_bookmark_editors: set[EditorWidget] = set()
@@ -221,6 +224,9 @@ class EditorController(QObject):
         self.chapter_panel.chapter_activated.connect(self._jump_to_line)
         self.bookmark_panel.bookmark_activated.connect(self._jump_to_line)
         self.bookmark_panel.remove_requested.connect(self.remove_bookmark)
+        self.library_bookmark_panel.bookmark_activated.connect(
+            self._open_library_bookmark
+        )
 
     def new_tab(self) -> EditorWidget:
         editor = self.area.new_tab()
@@ -455,6 +461,10 @@ class EditorController(QObject):
         thread = _LoadThread(path, self)
         thread.loaded.connect(lambda text, encoding: self._on_loaded(path, text, encoding))
         thread.failed.connect(self._on_load_failed)
+        # 载入失败就不再留着跳转目标，避免下次打开同一本书时误跳到旧书签。
+        thread.failed.connect(
+            lambda _message, item=path: self._pending_bookmark_jumps.pop(str(item), None)
+        )
         thread.finished.connect(lambda: self._forget_pending(path))
         thread.finished.connect(thread.deleteLater)
         thread.start()
@@ -826,6 +836,8 @@ class EditorController(QObject):
         # 关闭标签期间先不刷新：等文档销毁与标签切换结束，再统一刷新一次。
         if self._closing:
             return
+        # 书库书签是全库视图，与当前标签无关，没有标签时也照常刷新。
+        self._refresh_library_bookmarks()
         editor = self.area.current_editor()
         if editor is None:
             self.chapter_panel.set_model(self._empty_chapters)
@@ -836,6 +848,11 @@ class EditorController(QObject):
         self.chapter_panel.set_model(self._chapter_model(editor))
         self.bookmark_panel.set_bookmarks(
             document.bookmarks, self._bookmark_summaries(editor)
+        )
+
+    def _refresh_library_bookmarks(self) -> None:
+        self.library_bookmark_panel.set_groups(
+            bookmark_repository.list_library_bookmarks()
         )
 
     def _chapter_model(self, editor: EditorWidget) -> ChapterListModel:
@@ -917,6 +934,7 @@ class EditorController(QObject):
         self.bookmark_panel.set_bookmarks(
             document.bookmarks, self._bookmark_summaries(editor)
         )
+        self._refresh_library_bookmarks()
 
     def remove_bookmark(self, line: int) -> None:
         editor = self.area.current_editor()
@@ -931,6 +949,18 @@ class EditorController(QObject):
         self.bookmark_panel.set_bookmarks(
             document.bookmarks, self._bookmark_summaries(editor)
         )
+        self._refresh_library_bookmarks()
+
+    def _open_library_bookmark(self, path: Path, line: int) -> None:
+        """书库书签：书已在标签里就直接跳行，否则打开该书并在载入完成后定位。"""
+        if self._focus_open_tab(path):
+            self._jump_to_line(line)
+            return
+        if not path.exists():
+            self.window.statusBar().showMessage(f"文件已不存在：{path}", 5000)
+            return
+        self._pending_bookmark_jumps[str(path.resolve())] = line
+        self.open_path(path)
 
     def _jump_to_line(self, line: int) -> None:
         editor = self.area.current_editor()
@@ -959,6 +989,9 @@ class EditorController(QObject):
             if document.path is None:
                 continue
             bookmark_repository.replace_bookmarks(document.path, document.bookmarks)
+        if pending:
+            # 行号漂移已落库，书库书签栏里的行号也要跟着更新。
+            self._refresh_library_bookmarks()
 
     def _on_contents_change(self, editor: EditorWidget, position: int, removed: int, added: int) -> None:
         """按行差量平移书签，避免大段插入或删除后书签全部失效。"""
@@ -1432,6 +1465,10 @@ class EditorController(QObject):
             for bookmark in bookmark_repository.list_bookmarks(path)
             if bookmark.line <= editor.blockCount()
         ]
+        # 从书库书签点进来时记录的目标行，载入完成后再定位，避免落在文首。
+        pending_line = self._pending_bookmark_jumps.pop(str(path), None)
+        if pending_line is not None and editor is self.area.current_editor():
+            self._jump_to_line(pending_line)
         if editor is self.area.current_editor():
             self._refresh_sidebar()
             self._update_book_title()

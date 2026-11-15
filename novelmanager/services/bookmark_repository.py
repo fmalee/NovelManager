@@ -4,7 +4,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from novelmanager.models.bookmark import Bookmark
-from novelmanager.services.book_identity import book_key
+from novelmanager.models.bookmark_group import BookmarkGroup
+from novelmanager.services.book_identity import book_key, path_from_identity
 from novelmanager.services.database import connect
 from novelmanager.utils.paths import database_path
 
@@ -50,6 +51,32 @@ def list_bookmarks(path: Path) -> list[Bookmark]:
             (filename, relative),
         ).fetchall()
     return [Bookmark(line=row["line"], note=row["note"]) for row in rows]
+
+
+def list_library_bookmarks() -> list[BookmarkGroup]:
+    """整个书库的书签，按书合并成组，供右侧「书库书签」栏展示。
+
+    结果按书籍路径排序，同一本书的行因此天然聚在一起，只需顺序聚合。
+    """
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT b.filename, b.relative_path, b.title, m.line, m.note
+            FROM bookmarks AS m
+            JOIN books AS b ON b.id = m.book_id
+            ORDER BY b.relative_path COLLATE NOCASE, b.filename, m.line
+            """
+        ).fetchall()
+    groups: dict[tuple[str, str], BookmarkGroup] = {}
+    for row in rows:
+        key = (row["filename"], row["relative_path"])
+        group = groups.get(key)
+        if group is None:
+            path = path_from_identity(row["filename"], row["relative_path"])
+            group = BookmarkGroup(path=path, title=row["title"] or path.stem)
+            groups[key] = group
+        group.bookmarks.append(Bookmark(line=row["line"], note=row["note"]))
+    return list(groups.values())
 
 
 def add_bookmark(path: Path, line: int, note: str = "") -> None:

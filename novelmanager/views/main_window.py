@@ -26,7 +26,9 @@ from novelmanager.views.library.tag_panel import TagPanel
 from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
+from novelmanager.views.sidebar.library_bookmark_panel import LibraryBookmarkPanel
 from novelmanager.views.theme import METRICS, appearance_labels, colors_for_palette
+from novelmanager.views.widgets.section_title import SectionTitle
 
 
 class MainWindow(QMainWindow):
@@ -46,12 +48,13 @@ class MainWindow(QMainWindow):
     next_tab_requested = Signal()
     previous_tab_requested = Signal()
     close_buttons_always_changed = Signal(bool)
-    dock_widths_changed = Signal(int, int)
+    dock_widths_changed = Signal(int, int, int)
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
         self.setWindowTitle(APP_DISPLAY_NAME)
-        self.resize(1100, 760)
+        # 右侧现在是「章节 + 当前书书签」与「书库书签」两栏，默认宽度要留够。
+        self.resize(1400, 820)
 
         self.editor_area = EditorArea(self)
         self.metadata_bar = MetadataBar(self)
@@ -69,6 +72,7 @@ class MainWindow(QMainWindow):
         # 侧栏收起后在窗口边缘保留一枚搜索样式的按钮，用来重新展开。
         self.shelf_expand_button = self._make_expand_button("展开书库")
         self.sidebar_expand_button = self._make_expand_button("展开章节与书签")
+        self.library_bookmark_expand_button = self._make_expand_button("展开书库书签")
 
         column = QVBoxLayout()
         column.setContentsMargins(0, 0, 0, 0)
@@ -76,9 +80,17 @@ class MainWindow(QMainWindow):
         column.addWidget(self.editor_area, 1)
         column.addWidget(self.metadata_bar)
 
+        # 右侧收起时可能同时剩下两块，展开按钮竖排放在正文右缘。
+        right_edges = QVBoxLayout()
+        right_edges.setContentsMargins(0, 0, 0, 0)
+        right_edges.setSpacing(0)
+        right_edges.addWidget(self.sidebar_expand_button)
+        right_edges.addWidget(self.library_bookmark_expand_button)
+        right_edges.addStretch(1)
+
         outer.addWidget(self.shelf_expand_button)
         outer.addLayout(column, 1)
-        outer.addWidget(self.sidebar_expand_button)
+        outer.addLayout(right_edges)
         self.setCentralWidget(central)
 
         self.stats_label = QLabel("", self)
@@ -103,7 +115,11 @@ class MainWindow(QMainWindow):
         self._sync_lock_shadow()
         self.statusBar().addPermanentWidget(self.lock_button)
 
-        self._dock_widths = (METRICS.library_width, METRICS.library_width)
+        self._dock_widths = (
+            METRICS.library_width,
+            METRICS.library_width,
+            METRICS.library_width,
+        )
         self._build_shelf()
         self._build_sidebar()
         # 左右两栏宽度统一，避免一侧宽一侧窄把正文挤得不对称。
@@ -120,27 +136,29 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._resize_docks)
 
     def _resize_docks(self) -> None:
-        shelf_width, sidebar_width = self._dock_widths
+        shelf_width, sidebar_width, bookmark_width = self._dock_widths
         self.resizeDocks(
-            [self.shelf, self.sidebar],
-            [shelf_width, sidebar_width],
+            [self.shelf, self.sidebar, self.bookmark_dock],
+            [shelf_width, sidebar_width, bookmark_width],
             Qt.Orientation.Horizontal,
         )
 
-    def set_side_widths(self, shelf_width: int, sidebar_width: int) -> None:
-        self._dock_widths = (shelf_width, sidebar_width)
+    def set_side_widths(
+        self, shelf_width: int, sidebar_width: int, bookmark_width: int
+    ) -> None:
+        self._dock_widths = (shelf_width, sidebar_width, bookmark_width)
         self._resize_docks()
 
     def closeEvent(self, event) -> None:
         # 拖动后的宽度只在关闭时落盘，避免拖动过程中反复写设置；
         # 收起状态下保留上次宽度，不然存下来的是 0。
-        shelf_width = (
-            self.shelf.width() if self.shelf.isVisible() else self._dock_widths[0]
-        )
-        sidebar_width = (
-            self.sidebar.width() if self.sidebar.isVisible() else self._dock_widths[1]
-        )
-        self.dock_widths_changed.emit(shelf_width, sidebar_width)
+        widths = [
+            dock.width() if dock.isVisible() else stored
+            for dock, stored in zip(
+                (self.shelf, self.sidebar, self.bookmark_dock), self._dock_widths
+            )
+        ]
+        self.dock_widths_changed.emit(*widths)
         super().closeEvent(event)
 
     def set_book_title(self, book: Book | None) -> None:
@@ -233,42 +251,108 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> None:
         self.chapter_panel = ChapterPanel(self)
         self.bookmark_panel = BookmarkPanel(self)
-
-        # 与左侧书库一致，章节与书签改为同一块侧栏里的两个标签页，不再上下分栏。
-        self.sidebar_tabs = QTabWidget(self)
-        self.sidebar_tabs.addTab(self.chapter_panel, "章节")
-        self.sidebar_tabs.addTab(self.bookmark_panel, "书签")
+        self.chapter_title = SectionTitle("章节", self)
+        self.bookmark_title = SectionTitle("书签", self)
 
         self.sidebar = QDockWidget("章节与书签", self)
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
         self.sidebar.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         self.sidebar.setTitleBarWidget(QWidget())
-        self.sidebar.setWidget(self.sidebar_tabs)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.sidebar)
 
-        # 收起按钮放到标签栏右端，与左侧书库的收起按钮位置一致。
         self.collapse_sidebar_button = self._make_collapse_button("收起侧栏", "»")
         self.collapse_sidebar_button.clicked.connect(self.sidebar.hide)
-        self.sidebar_tabs.setCornerWidget(
-            self.collapse_sidebar_button, Qt.Corner.TopRightCorner
+
+        # 章节占上方三分之二，当前书的书签固定在下方三分之一，不再用标签页切换。
+        body = QWidget(self)
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(
+            self._make_section_header(self.chapter_title, self.collapse_sidebar_button)
         )
-        self.chapter_panel.count_changed.connect(self._sync_sidebar_tab_titles)
-        self.bookmark_panel.count_changed.connect(self._sync_sidebar_tab_titles)
-        self._sync_sidebar_tab_titles()
+        column.addWidget(self.chapter_panel, 2)
+        column.addWidget(self._make_section_header(self.bookmark_title))
+        column.addWidget(self.bookmark_panel, 1)
+
+        self.sidebar.setWidget(body)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.sidebar)
+
+        self._build_library_bookmarks()
+
+        self.chapter_panel.count_changed.connect(self._sync_sidebar_titles)
+        self.bookmark_panel.count_changed.connect(self._sync_sidebar_titles)
+        self._sync_sidebar_titles()
 
         self.sidebar_expand_button.clicked.connect(self.sidebar.show)
         self.sidebar.visibilityChanged.connect(self._sync_expand_buttons)
 
-    def _sync_sidebar_tab_titles(self) -> None:
-        """数量放进标签标题，空时只显示名称，避免出现「章节（0）」。"""
+    def _build_library_bookmarks(self) -> None:
+        """书库书签独立成一栏，放在章节栏右侧，按书分组列出全库书签。"""
+        self.library_bookmark_panel = LibraryBookmarkPanel(self)
+        self.library_bookmark_title = SectionTitle("书库书签", self)
+
+        self.bookmark_dock = QDockWidget("书库书签", self)
+        self.bookmark_dock.setObjectName("libraryBookmarks")
+        self.bookmark_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
+        self.bookmark_dock.setFeatures(
+            QDockWidget.DockWidgetFeature.NoDockWidgetFeatures
+        )
+        self.bookmark_dock.setTitleBarWidget(QWidget())
+
+        self.collapse_library_bookmark_button = self._make_collapse_button(
+            "收起书库书签", "»"
+        )
+        self.collapse_library_bookmark_button.clicked.connect(self.bookmark_dock.hide)
+
+        body = QWidget(self)
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(
+            self._make_section_header(
+                self.library_bookmark_title, self.collapse_library_bookmark_button
+            )
+        )
+        column.addWidget(self.library_bookmark_panel, 1)
+
+        self.bookmark_dock.setWidget(body)
+        # 同一停靠区里的多块默认上下堆叠；这里显式按水平方向切分，成为章节栏右侧的一列。
+        self.splitDockWidget(self.sidebar, self.bookmark_dock, Qt.Orientation.Horizontal)
+
+        self.library_bookmark_panel.count_changed.connect(self._sync_sidebar_titles)
+        self.library_bookmark_expand_button.clicked.connect(self.bookmark_dock.show)
+        self.bookmark_dock.visibilityChanged.connect(self._sync_expand_buttons)
+
+    def _make_section_header(
+        self, title: SectionTitle, collapse_button: QToolButton | None = None
+    ) -> QWidget:
+        """面板小标题行；给了收起按钮就放在右端，与左栏的收起按钮对齐。"""
+        header = QWidget(self)
+        row = QHBoxLayout(header)
+        right = METRICS.gap_xs if collapse_button is not None else METRICS.panel_padding
+        row.setContentsMargins(METRICS.panel_padding, METRICS.gap_s, right, 0)
+        row.setSpacing(METRICS.gap_xs)
+        row.addWidget(title)
+        row.addStretch(1)
+        if collapse_button is not None:
+            collapse_button.setParent(header)
+            row.addWidget(collapse_button)
+        return header
+
+    def _sync_sidebar_titles(self) -> None:
+        """数量放进小标题，空时只显示名称，避免出现「章节（0）」。"""
         chapter_count = self.chapter_panel.count()
         bookmark_count = self.bookmark_panel.count()
-        self.sidebar_tabs.setTabText(
-            0, f"章节（{chapter_count}）" if chapter_count else "章节"
+        library_count = self.library_bookmark_panel.count()
+        self.chapter_title.setText(
+            f"章节（{chapter_count}）" if chapter_count else "章节"
         )
-        self.sidebar_tabs.setTabText(
-            1, f"书签（{bookmark_count}）" if bookmark_count else "书签"
+        self.bookmark_title.setText(
+            f"书签（{bookmark_count}）" if bookmark_count else "书签"
+        )
+        self.library_bookmark_title.setText(
+            f"书库书签（{library_count}）" if library_count else "书库书签"
         )
 
     def _make_expand_button(self, tooltip: str) -> QToolButton:
@@ -297,6 +381,9 @@ class MainWindow(QMainWindow):
     def _sync_expand_buttons(self) -> None:
         self.shelf_expand_button.setVisible(not self.shelf.isVisible())
         self.sidebar_expand_button.setVisible(not self.sidebar.isVisible())
+        self.library_bookmark_expand_button.setVisible(
+            not self.bookmark_dock.isVisible()
+        )
 
     def _sync_lock_shadow(self) -> None:
         self._lock_shadow.setColor(QColor(colors_for_palette(self.palette()).shadow))
@@ -430,6 +517,18 @@ class MainWindow(QMainWindow):
         self.sidebar_action.triggered.connect(lambda checked: self.sidebar.setVisible(checked))
         self.sidebar.visibilityChanged.connect(self.sidebar_action.setChecked)
         view_menu.addAction(self.sidebar_action)
+
+        self.library_bookmark_action = QAction("显示书库书签", self)
+        self.library_bookmark_action.setCheckable(True)
+        self.library_bookmark_action.setChecked(True)
+        self.library_bookmark_action.setShortcut(QKeySequence("Ctrl+Shift+K"))
+        self.library_bookmark_action.triggered.connect(
+            lambda checked: self.bookmark_dock.setVisible(checked)
+        )
+        self.bookmark_dock.visibilityChanged.connect(
+            self.library_bookmark_action.setChecked
+        )
+        view_menu.addAction(self.library_bookmark_action)
 
         view_menu.addSeparator()
         appearance_menu = view_menu.addMenu("外观")
