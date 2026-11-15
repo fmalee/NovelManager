@@ -77,6 +77,10 @@ class EditorWidget(QPlainTextEdit):
             super().keyPressEvent(event)
             return
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                # Shift+回车只换行、不带自动缩进，用于写标题行等场景。
+                super().keyPressEvent(event)
+                return
             self._newline_with_indent()
             return
         super().keyPressEvent(event)
