@@ -1,9 +1,7 @@
 """评分页：点星星按分数筛选书目，再慢速点同一分数取消筛选。"""
 
-import time
-
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from novelmanager.constants import RATED_LIST_LIMIT
 from novelmanager.models.shelf_model import ShelfEntry
@@ -22,7 +20,6 @@ class RatingPanel(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._filter: int | None = None
-        self._last_click_at = 0.0
 
         header = QWidget(self)
         row = QHBoxLayout(header)
@@ -56,15 +53,9 @@ class RatingPanel(QWidget):
         self.books.set_books(entries)
 
     def _on_star_clicked(self, value: int) -> None:
-        """同一分数在双击间隔之外被再次点击才算取消，快速双击不会清掉筛选。"""
-        interval = QApplication.doubleClickInterval() / 1000
-        now = time.monotonic()
-        if value == self._filter and now - self._last_click_at > interval:
-            self._filter = None
-        else:
-            self._filter = value
-        self._last_click_at = now
-        self.stars.set_rating(self._filter or 0)
+        """0 表示再点了同一分数：取消筛选，恢复全部有评分的书。"""
+        self._filter = value or None
+        self.stars.set_rating(value)
         self._sync_hint()
         self.filter_changed.emit(self._filter)
 

@@ -173,6 +173,8 @@ class MetadataBar(QWidget):
         tags = " ".join(book.tags) if book else ""
         self.fields["tags"].set_value(tags, editable=editable)
         self.rating_widget.set_rating(book.rating if book else 0)
+        # 换一本书后，上一个目标的连点状态不应延续到当前这本。
+        self.rating_widget.set_click_target(book.book_id if book else None)
         self.rating_widget.set_read_only(not editable)
 
     def set_locked(self, locked: bool) -> None:

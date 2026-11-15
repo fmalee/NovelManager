@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from novelmanager.views.theme import METRICS, colors_for_palette
+from novelmanager.views.widgets.star_rating import RatingClickTracker
 
 BOOK_ID_ROLE = Qt.ItemDataRole.UserRole
 RATING_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -21,6 +22,11 @@ class BookItemDelegate(QStyledItemDelegate):
     """自绘两行书籍条目，避免为每本书创建多个行内控件。"""
 
     rating_selected = Signal(int, int)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        # 与元数据栏、标签页共用同一套「再点同分取消」的手势判定。
+        self._rating_clicks = RatingClickTracker()
 
     def sizeHint(self, option, index) -> QSize:
         size = super().sizeHint(option, index)
@@ -113,6 +119,8 @@ class BookItemDelegate(QStyledItemDelegate):
                     max(1, int(offset // METRICS.list_star_width) + 1),
                     _STAR_COUNT,
                 )
+                current = int(index.data(RATING_ROLE) or 0)
+                rating = self._rating_clicks.resolve(book_id, current, rating)
                 self.rating_selected.emit(int(book_id), rating)
                 return True
         return super().editorEvent(event, model, option, index)

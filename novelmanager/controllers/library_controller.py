@@ -230,7 +230,8 @@ class LibraryController(QObject):
         """标签评分只进数据库，不写正文；改完按新评分重排标签列表。"""
         book_repository.set_tag_rating(tag, rating)
         self.reload_tags()
-        self.window.statusBar().showMessage(f"「{tag}」评分为 {rating} 星", 3000)
+        message = f"「{tag}」评分为 {rating} 星" if rating else f"已取消「{tag}」的评分"
+        self.window.statusBar().showMessage(message, 3000)
 
     def show_tag_books(self, tag: str) -> int:
         books = book_repository.list_books_by_tag(tag)

@@ -18,7 +18,11 @@ from novelmanager.models.shelf_model import ShelfEntry
 from novelmanager.views.library.book_list_panel import BookListPanel
 from novelmanager.views.theme import METRICS
 from novelmanager.views.widgets.section_title import make_secondary
-from novelmanager.views.widgets.star_rating import STAR_COUNT, StarRatingWidget
+from novelmanager.views.widgets.star_rating import (
+    STAR_COUNT,
+    RatingClickTracker,
+    StarRatingWidget,
+)
 
 _TAG_ROLE = Qt.ItemDataRole.UserRole
 # 数量与评分列固定宽度，标签名占剩余空间并自动省略，三列不会互相挤压。
@@ -57,6 +61,8 @@ class _TagTree(QTreeWidget):
         self.setColumnWidth(1, _COUNT_WIDTH)
         self.setColumnWidth(2, _RATING_WIDTH)
         self.itemClicked.connect(self._emit_activation)
+        # 改分后列表会整块重建，手势判定按标签存活在控件之外，重建后仍认得出「再点同分」。
+        self._star_trackers: dict[str, RatingClickTracker] = {}
 
     def keyPressEvent(self, event) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -78,9 +84,13 @@ class _TagTree(QTreeWidget):
         item.setTextAlignment(
             1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        star = StarRatingWidget(self, cell=_TAG_STAR_CELL)
+        star = StarRatingWidget(
+            self,
+            cell=_TAG_STAR_CELL,
+            tracker=self._star_trackers.setdefault(tag, RatingClickTracker()),
+        )
         star.set_rating(rating)
-        star.setToolTip(f"给「{tag}」评分：点第几颗星就是几分")
+        star.setToolTip(f"给「{tag}」评分：点第几颗星就是几分，再点一次可取消")
         star.rating_selected.connect(lambda value, widget=star: widget.set_rating(value))
         star.rating_selected.connect(
             lambda value, name=tag: self.tag_rated.emit(name, value)
