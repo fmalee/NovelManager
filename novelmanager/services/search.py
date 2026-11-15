@@ -49,3 +49,31 @@ def replace_all(
 ) -> tuple[str, int]:
     regex = compile_pattern(pattern, use_regex)
     return regex.subn(replacement, text)
+
+
+def match_summary(
+    text: str,
+    pattern: str,
+    use_regex: bool,
+    position: int,
+    limit: int = 10000,
+) -> tuple[int, int, bool]:
+    """返回 (匹配总数, 当前位置所在匹配的序号, 是否达到统计上限)。
+
+    序号从 1 开始，0 表示不在匹配内。超过 limit 时停止计数，避免超大文本
+    在每次输入时都完整扫描一遍。
+    """
+    regex = compile_pattern(pattern, use_regex)
+    count = 0
+    current = 0
+    truncated = False
+    for match in regex.finditer(text):
+        if match.end() == match.start():
+            continue
+        count += 1
+        if current == 0 and match.start() <= position < match.end():
+            current = count
+        if count >= limit:
+            truncated = True
+            break
+    return count, current, truncated

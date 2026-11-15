@@ -573,6 +573,7 @@ class EditorController(QObject):
         target.setPosition(span[1], QTextCursor.MoveMode.KeepAnchor)
         editor.setTextCursor(target)
         editor.centerCursor()
+        self._update_match_status()
 
     def _apply_search_highlight(self) -> None:
         editor = self.area.current_editor()
@@ -582,6 +583,26 @@ class EditorController(QObject):
             editor.clear_search_highlight()
             return
         editor.set_search_pattern(self.find_bar.find_text(), self.find_bar.use_regex())
+        self._update_match_status()
+
+    def _update_match_status(self) -> None:
+        """统计匹配总数和当前序号，供查找栏显示并控制箭头可用状态。"""
+        editor = self.area.current_editor()
+        pattern = self.find_bar.find_text()
+        if editor is None or not pattern or editor.is_loading():
+            self.find_bar.set_match_state(0, 0)
+            return
+        try:
+            count, current, truncated = search.match_summary(
+                editor.toPlainText(),
+                pattern,
+                self.find_bar.use_regex(),
+                editor.textCursor().selectionStart(),
+            )
+        except re.error:
+            self.find_bar.set_match_state(0, 0)
+            return
+        self.find_bar.set_match_state(count, current, truncated)
 
     def tidy_current(self) -> None:
         editor = self.area.current_editor()
