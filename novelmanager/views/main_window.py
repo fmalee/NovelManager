@@ -242,9 +242,9 @@ class MainWindow(QMainWindow):
         self.bookmark_panel = BookmarkPanel(self)
         self.library_bookmark_panel = LibraryBookmarkPanel(self)
         self.history_panel = BookListPanel("还没有阅读记录", self)
-        self.bookmark_title = SectionTitle("本书书签", self)
+        self.bookmark_title = SectionTitle("书签", self)
 
-        # 章节页仍是「章节在上、本书书签在下三分之一」，切到书签页时整页一起隐藏。
+        # 章节页仍是「章节在上、书签在下三分之一」，切到书签页时整页一起隐藏。
         chapter_page = QWidget(self)
         column = QVBoxLayout(chapter_page)
         column.setContentsMargins(0, 0, 0, 0)
@@ -300,14 +300,14 @@ class MainWindow(QMainWindow):
         return header
 
     def _sync_sidebar_titles(self) -> None:
-        """数量用小号字跟在标签标题后；「本书书签」是章节页内的小节标题，也带上数量。"""
+        """数量用小号字跟在标签标题后；「书签」是章节页内的小节标题，也带上数量。"""
         chapter_count = self.chapter_panel.count()
         bookmark_count = self.bookmark_panel.count()
         library_count = self.library_bookmark_panel.count()
         self._set_tab_count(0, "章节", chapter_count)
         self._set_tab_count(1, "书签", library_count)
         self.bookmark_title.setText(
-            f"本书书签（{bookmark_count}）" if bookmark_count else "本书书签"
+            f"书签（{bookmark_count}）" if bookmark_count else "书签"
         )
 
     def _set_tab_count(self, index: int, title: str, count: int) -> None:
