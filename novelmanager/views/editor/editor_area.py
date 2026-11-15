@@ -319,7 +319,8 @@ class EditorArea(QWidget):
         if index < 0:
             return
         title = self._titles.get(editor, "")
-        if editor.document().isModified():
+        # 分片载入本身会短暂置位 modified，载入期间不显示未保存黑点以免闪烁。
+        if editor.document().isModified() and not editor.is_loading():
             title = f"{title} ●"
         self.tab_bar.setTabText(index, title)
 

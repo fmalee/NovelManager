@@ -219,7 +219,7 @@ NovelManager/
 
 - macOS 下 `QTabBar.setDocumentMode(True)` 会让标签栏底座按系统外观原生绘制，切回浅色主题仍残留深色条：已关闭 documentMode，背景交给 QSS；原生关闭按钮同样不跟主题且会画到标签外，改为 `EditorTabBar` 自绘按钮，位置用 `ReadingStyle` 的 `SH_TabBar_CloseButtonPosition` 固定到右侧。
 - `QKeySequence("Ctrl+PageDown")` 解析为空串，必须写 `"Ctrl+PgDown"`／`"Ctrl+PgUp"`；macOS 上 Qt 把 Ctrl 映射为 Command、Alt 映射为 Option，所以 `Cmd+Option+←/→` 在代码里写作 `Ctrl+Alt+...`，PgUp/PgDn 保留为附加快捷键。
-- 给全文套行距（`mergeBlockFormat`）会被计入文档修改：载入、分片载入与整体替换后都显式复位 `setModified(False)` 并按需清空撤销栈，否则刚打开的书会被标成未保存。
+- 给全文套行距（`mergeBlockFormat`）会被计入文档修改：载入、分片载入与整体替换后都显式复位 `setModified(False)` 并按需清空撤销栈，否则刚打开的书会被标成未保存。分片追加同样会短暂置位 modified，表现为标签上闪一下黑点，因此 `append_stream_chunk` 每次追加后立即复位，`_apply_tab_text` 在载入期间也不画黑点。
 - 打开同一文件去重不能比字符串路径：`same_file()` 优先用 `os.path.samefile` 按 inode 比较，可合并符号链接、`../` 相对路径与大小写差异，文件缺失时退回 `realpath`；后台载入中的路径（`_pending_paths`）同样去重，否则双击的第二次请求会在载入完成前再建一个标签。
 - 分栏宽度不能只在 `MainWindow.__init__` 里 `resizeDocks`：窗口首次显示时 QMainWindow 会按内容 sizeHint 重新分配，可能把一侧压到最小宽度；需在 `showEvent` 后用 `QTimer.singleShot(0, ...)` 再校正一次，两侧才稳定同为 `METRICS.library_width`。
 - 快速打开浮层不能用 `Qt.Popup`：macOS 上 popup 窗口无法成为 key window，键盘事件仍发给编辑器、输入法也不附着到输入框，表现为有标签时点不进输入框且打不出中文，关掉所有标签后才正常；改用 `Qt.Dialog | FramelessWindowHint`，用 `WindowDeactivate` 收起以替代 Popup 的点击外部关闭，并在 `show()` 之后用 `QTimer.singleShot(0, ...)` 再设一次焦点，避免被主窗口的焦点恢复覆盖。

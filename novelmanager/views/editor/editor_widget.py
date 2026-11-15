@@ -145,6 +145,8 @@ class EditorWidget(QPlainTextEdit):
                 QTextCursor.MoveMode.KeepAnchor,
             )
             formatter.mergeBlockFormat(self._block_format)
+            # 追加分片属于载入动作，若不清掉标记，标签会在载入过程中闪出未保存黑点。
+            self.document().setModified(False)
         finally:
             self.setUpdatesEnabled(True)
         self.viewport().update()
