@@ -1,7 +1,7 @@
 """编辑器区域：标签栏 + 阅读区，负责新建、切换与标签状态显示。"""
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QMenu,
@@ -123,6 +123,8 @@ class EditorTabBar(QTabBar):
                     or index == current
                     or index == self._hovered
                 )
+        # 当前标签的圆弧画在标签矩形之外，局部重绘会留下旧弧线，这里整体重画一次。
+        self.update()
 
     def contextMenuEvent(self, event) -> None:
         # QContextMenuEvent 不是 QSinglePointEvent，只有 pos()/globalPos()，没有 position()。
@@ -139,6 +141,44 @@ class EditorTabBar(QTabBar):
             if self.tabButton(index, QTabBar.ButtonPosition.RightSide) is button:
                 self.tabCloseRequested.emit(index)
                 return
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        self._paint_current_flare()
+
+    def _paint_current_flare(self) -> None:
+        """当前标签与正文相接处向两侧展开成圆弧，像 Chrome 一样连到正文区域。
+
+        QSS 画不了凹角，这里在标签底角外侧补两块正文底色：曲线与标签左右边相切，
+        再补一条底边，盖住标签栏那条 1px 分隔线，标签看起来才与正文连成一体。
+        """
+        index = self.currentIndex()
+        if index < 0:
+            return
+        rect = self.tabRect(index)
+        flare = METRICS.tab_flare
+        bottom = self.height()
+        if rect.width() <= flare * 2 or rect.height() <= flare:
+            return
+        if rect.bottom() < bottom - 2:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(colors_for_palette(self.palette()).editor))
+
+        left = rect.left()
+        right = rect.right() + 1
+        for x, direction in ((left, -1), (right, 1)):
+            path = QPainterPath()
+            path.moveTo(x, bottom - flare)
+            path.quadTo(x, bottom, x + direction * flare, bottom)
+            path.lineTo(x, bottom)
+            path.closeSubpath()
+            painter.drawPath(path)
+        # 标签自身已去掉下边框，这里再抹掉标签栏的底部分隔线，接缝才干净。
+        painter.fillRect(left, bottom - 1, right - left, 1, painter.brush())
 
 
 class EditorArea(QWidget):

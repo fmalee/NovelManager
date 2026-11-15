@@ -56,10 +56,13 @@ class Metrics:
     icon_button: int = 24
     toolbar_button: int = 28
     tab_height: int = 34
-    tab_min_width: int = 120
+    # 标签最小宽度只兜底标题极短的标签，长标题仍按文字撑开。
+    tab_min_width: int = 90
     # 标签左右内边距；两侧栏的标签更多、还要带数量，单独收窄一档。
-    tab_padding_x: int = 16
+    tab_padding_x: int = 10
     side_tab_padding_x: int = 10
+    # 当前标签与正文相接的底边向两侧展开的圆弧半径。
+    tab_flare: int = 8
     row_height: int = 30
     book_row_height: int = 56
     list_star_width: int = 14
