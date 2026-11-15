@@ -46,6 +46,18 @@ def data_dir() -> Path:
     return path
 
 
+def usable_library(root: Path | None) -> Path | None:
+    """校验书库目录：归一化后必须是已存在的目录，否则返回 None。
+
+    设置里可能留着一个已被移动或删除的目录；此时由调用方清掉失效设置并提示，
+    避免每次启动都静默回落到应用数据目录的临时库。
+    """
+    if root is None:
+        return None
+    resolved = Path(root).expanduser().resolve()
+    return resolved if resolved.is_dir() else None
+
+
 def set_active_library(root: Path | None) -> None:
     """切换当前书库；传 None 表示回到应用数据目录的临时库。"""
     global _active_library

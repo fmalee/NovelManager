@@ -24,20 +24,24 @@ def _install_chinese_translations(app: QApplication) -> None:
 
 
 def _open_database() -> str | None:
-    """按书库根目录打开数据库；目录不可用或不可写时回落到应用数据目录。"""
+    """按书库根目录打开数据库；目录失效时清掉设置，目录不可写时回落到应用数据目录。"""
     paths.set_active_library(None)
-    root = settings_store.library_root()
+    stored = settings_store.library_root()
+    root = paths.usable_library(stored)
+    notice = None
+    if stored is not None and root is None:
+        # 书库被移动或删除后设置会一直留着，每次启动都静默用临时库；清掉并明确提示。
+        settings_store.set_library_root(None)
+        notice = f"上次的书库目录已不存在：{stored}，已清除该设置，请重新选择书架目录"
     if root is not None:
-        root = root.resolve()
-        if root.is_dir():
-            paths.set_active_library(root)
+        paths.set_active_library(root)
     try:
         initialize(paths.database_path())
     except (OSError, sqlite3.Error) as exc:
         paths.set_active_library(None)
         initialize(paths.database_path())
         return f"无法在书架目录创建数据库，已改用临时数据库：{exc}"
-    return None
+    return notice
 
 
 def run(argv: list[str] | None = None) -> int:
