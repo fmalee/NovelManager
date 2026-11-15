@@ -125,12 +125,13 @@ class EditorTabBar(QTabBar):
                 )
 
     def contextMenuEvent(self, event) -> None:
-        index = self.tabAt(event.position().toPoint())
+        # QContextMenuEvent 不是 QSinglePointEvent，只有 pos()/globalPos()，没有 position()。
+        index = self.tabAt(event.pos())
         if index < 0:
             super().contextMenuEvent(event)
             return
         self.setCurrentIndex(index)
-        self.tabContextRequested.emit(index, event.globalPosition().toPoint())
+        self.tabContextRequested.emit(index, event.globalPos())
         event.accept()
 
     def _emit_close(self, button: QAbstractButton) -> None:
