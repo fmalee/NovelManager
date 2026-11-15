@@ -112,13 +112,18 @@ class EditorWidget(QPlainTextEdit):
 
         # 转换类动作单独成组，后续的新转换继续追加在这一组里。
         menu.addSeparator()
-        halfwidth = menu.addAction("全角转半角")
-        halfwidth.setEnabled(
-            not self.isReadOnly() and not self.document().isEmpty()
-        )
-        halfwidth.triggered.connect(
-            lambda: self.convert_requested.emit("to_halfwidth")
-        )
+        for key, label in (
+            ("to_halfwidth", "全角转半角"),
+            ("to_traditional", "简体转繁体"),
+            ("to_simplified", "繁体转简体"),
+        ):
+            action = menu.addAction(label)
+            action.setEnabled(
+                not self.isReadOnly() and not self.document().isEmpty()
+            )
+            action.triggered.connect(
+                lambda _checked=False, name=key: self.convert_requested.emit(name)
+            )
         return menu
 
     def load_text(self, text: str) -> None:

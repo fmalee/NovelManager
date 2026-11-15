@@ -30,6 +30,7 @@ from novelmanager.services import (
     book_repository,
     bookmark_repository,
     chapter_parser,
+    chinese_convert,
     finder_metadata,
     metadata_parser,
     metadata_writer,
@@ -50,8 +51,18 @@ _READ_STAMP_DELAY_MS = 60_000
 _STREAM_FIRST_CHARS = 200_000
 _STREAM_CHUNK_CHARS = 600_000
 
-# 右键「转换」分组支持的动作；key 与 tidy_rules 中的转换规则一致，新增转换在此登记。
-_CONVERSIONS = {"to_halfwidth": text_convert.to_halfwidth}
+# 右键「转换」分组与「编辑 → 简繁转换」支持的动作，新增转换在此登记。
+_CONVERSIONS = {
+    "to_halfwidth": text_convert.to_halfwidth,
+    "to_traditional": chinese_convert.to_traditional,
+    "to_simplified": chinese_convert.to_simplified,
+}
+
+
+def _converted_message(scope: str, note: str) -> str:
+    """转换成功的状态栏文案；简繁转换会附带保留项说明。"""
+    message = f"已转换{scope}，可用撤销恢复"
+    return f"{message}；{note}" if note else message
 
 
 class _StreamTask:
@@ -189,6 +200,7 @@ class EditorController(QObject):
         self.area.tabActionRequested.connect(self._on_tab_action)
         window.find_requested.connect(self.show_find_bar)
         window.tidy_requested.connect(self.tidy_current)
+        window.convert_requested.connect(self._convert_current_tab)
         window.lock_toggled.connect(self.set_locked)
 
         self.find_bar.find_next_requested.connect(self.find_next)
@@ -705,36 +717,46 @@ class EditorController(QObject):
         self.window.statusBar().showMessage(f"阅读到第 {line} 行", 2000)
 
     def _convert_text(self, editor: EditorWidget, key: str) -> None:
-        """右键「转换」：有选区就转选区，否则转全文，整个过程可撤销。"""
+        """转换类动作：有选区就转选区，否则转全文，整个过程可撤销。"""
         transform = _CONVERSIONS.get(key)
         if transform is None or editor.isReadOnly() or editor.is_loading():
             return
         cursor = editor.textCursor()
         if cursor.hasSelection():
             original = cursor.selectedText().replace("\u2029", "\n")
-            converted = transform(original)
-            if converted == original:
-                self.window.statusBar().showMessage("选区没有可转换的全角字符", 3000)
+            result = transform(original)
+            if result.text == original:
+                self.window.statusBar().showMessage("选区没有可转换的内容", 3000)
                 return
             editor.replace_range(
-                cursor.selectionStart(), cursor.selectionEnd(), converted
+                cursor.selectionStart(), cursor.selectionEnd(), result.text
             )
-            self.window.statusBar().showMessage("已转换选区", 3000)
+            self.window.statusBar().showMessage(
+                _converted_message("选区", result.note), 5000
+            )
             return
         original = editor.toPlainText()
-        converted = transform(original)
-        if converted == original:
-            self.window.statusBar().showMessage("全文没有可转换的全角字符", 3000)
+        result = transform(original)
+        if result.text == original:
+            self.window.statusBar().showMessage("全文没有可转换的内容", 3000)
             return
         position = cursor.position()
-        editor.replace_text_undoable(converted)
+        editor.replace_text_undoable(result.text)
         # 整体替换会把光标移到开头，转换后按字符位置放回原处。
         restored = editor.textCursor()
         restored.setPosition(
             min(position, max(editor.document().characterCount() - 1, 0))
         )
         editor.setTextCursor(restored)
-        self.window.statusBar().showMessage("已转换全文，可用撤销恢复", 3000)
+        self.window.statusBar().showMessage(
+            _converted_message("全文", result.note), 5000
+        )
+
+    def _convert_current_tab(self, key: str) -> None:
+        """菜单「编辑 → 简繁转换」作用于当前标签，不依赖编辑器是否持有焦点。"""
+        editor = self.area.currentWidget()
+        if isinstance(editor, EditorWidget):
+            self._convert_text(editor, key)
 
     def _track_editor(self, editor: EditorWidget) -> None:
         if editor not in self._tracked_editors:

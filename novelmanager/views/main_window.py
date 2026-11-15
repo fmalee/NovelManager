@@ -36,6 +36,7 @@ class MainWindow(QMainWindow):
     save_requested = Signal()
     find_requested = Signal()
     tidy_requested = Signal()
+    convert_requested = Signal(str)
     lock_toggled = Signal(bool)
     close_current_requested = Signal()
     close_others_requested = Signal()
@@ -155,6 +156,8 @@ class MainWindow(QMainWindow):
         self.lock_button.setChecked(locked)
         self.lock_label.setVisible(locked)
         self.tidy_action.setEnabled(not locked)
+        for action in self.convert_actions:
+            action.setEnabled(not locked)
         self.statusBar().showMessage(
             "已锁定，空格向下翻页，Shift+空格向上翻页" if locked else "已解锁，可继续编辑",
             4000,
@@ -365,6 +368,20 @@ class MainWindow(QMainWindow):
         self.tidy_action = QAction("一键整理", self)
         self.tidy_action.triggered.connect(lambda: self.tidy_requested.emit())
         edit_menu.addAction(self.tidy_action)
+
+        edit_menu.addSeparator()
+        convert_menu = edit_menu.addMenu("简繁转换")
+        self.convert_actions: list[QAction] = []
+        for key, label in (
+            ("to_traditional", "简体转繁体"),
+            ("to_simplified", "繁体转简体"),
+        ):
+            action = QAction(label, self)
+            action.triggered.connect(
+                lambda _checked=False, name=key: self.convert_requested.emit(name)
+            )
+            convert_menu.addAction(action)
+            self.convert_actions.append(action)
 
         view_menu = self.menuBar().addMenu("视图")
 
