@@ -261,6 +261,7 @@ NovelManager/
 - QSS 的 `border-radius: 8px 8px 0 0` 四值简写在 Qt 里四个角都会生效，选中标签的底角被圆成内收弧，看起来像悬浮卡片：底角必须用 `border-bottom-left-radius: 0`／`border-bottom-right-radius: 0` 单独置零，再由 `FlaredTabBar._paint_current_flare` 补画向两侧展开的四分之一圆；编辑器（`#editorTabs`）与左右侧栏（`#sideTabs`）的标签栏都继承 `FlaredTabBar`，绘制代码只此一份。
 - 标签现在左右不留外边距（`QTabBar#editorTabs::tab`、`QTabBar#sideTabs::tab`），否则外展圆弧与标签主体之间会露出 2px 标签栏底色，看起来像两条独立的内弧；首尾标签用 `:first`／`:last` 各留 `METRICS.tab_flare` 外边距给圆弧落点，否则首尾标签的外侧圆弧会被标签栏边界裁掉，`_paint_current_flare` 里按「首标签左缩、尾标签右缩 `tab_flare`」取标签主体的实际左右边。
 - 当前标签的向外展开圆弧画在标签矩形之外，而 QTabBar 切换当前页或悬停时只重绘相关标签的矩形，旧弧线会残留：`FlaredTabBar` 在 `currentChanged` 时整体 `update()` 一次，`EditorTabBar._update_close_buttons` 在按钮可见性变化后也整体 `update()`，圆弧随之重画。
+- macOS 原生样式会给 `QTabBar` 画一条带竖向收边的「底座」（`PE_FrameTabBarBase`）：首尾标签留出 `tab_flare` 外边距后，这两段收边露在标签栏两端，看起来像两条竖线阴影。`FlaredTabBar` 构造时 `setDrawBase(False)` 关掉底座，底边线只由 QSS 负责（`#editorTabs` 的 `border-bottom`），侧栏本来就不需要底边线。
 - `QKeySequence("Ctrl+PageDown")` 解析为空串，必须写 `"Ctrl+PgDown"`／`"Ctrl+PgUp"`；macOS 上 Qt 把 Ctrl 映射为 Command、Alt 映射为 Option，所以 `Cmd+Option+←/→` 在代码里写作 `Ctrl+Alt+...`，PgUp/PgDn 保留为附加快捷键。
 - 给全文套行距（`mergeBlockFormat`）会被计入文档修改：载入、分片载入与整体替换后都显式复位 `setModified(False)` 并按需清空撤销栈，否则刚打开的书会被标成未保存。分片追加同样会短暂置位 modified，表现为标签上闪一下黑点，因此 `append_stream_chunk` 每次追加后立即复位，`_apply_tab_text` 在载入期间也不画黑点。
 - 打开同一文件去重不能比字符串路径：`same_file()` 优先用 `os.path.samefile` 按 inode 比较，可合并符号链接、`../` 相对路径与大小写差异，文件缺失时退回 `realpath`；后台载入中的路径（`_pending_paths`）同样去重，否则双击的第二次请求会在载入完成前再建一个标签。

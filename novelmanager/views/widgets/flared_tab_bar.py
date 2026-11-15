@@ -17,6 +17,9 @@ class FlaredTabBar(QTabBar):
     def __init__(self, parent=None, fill_role: str = "editor") -> None:
         super().__init__(parent)
         self._fill_role = fill_role
+        # macOS 原生样式会在标签栏底部画一条带竖向收边的「底座」，首尾标签留出圆弧
+        # 落点后，这两段收边就露在标签栏两端，看起来像两条竖线；底边线改由 QSS 负责。
+        self.setDrawBase(False)
         # 圆弧画在标签矩形之外，切换当前页时 QTabBar 只重绘新旧标签，这里整体重画。
         self.currentChanged.connect(self._repaint)
 
