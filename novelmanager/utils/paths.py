@@ -1,5 +1,6 @@
 """资源与数据目录解析，避免在代码中硬编码路径。"""
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
@@ -14,8 +15,29 @@ def project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _frozen_assets() -> Path | None:
+    """打包后的资源目录；源码运行时返回 None。
+
+    PyInstaller 把 `--add-data` 的内容解到 `sys._MEIPASS`；macOS 的 .app
+    另可能落在 `Contents/Resources`。两处都探一次，换打包模式也不会找不到词表。
+    """
+    base = getattr(sys, "_MEIPASS", None)
+    if not base:
+        return None
+    candidates = [Path(base) / "assets"]
+    executable = Path(sys.executable).resolve()
+    if executable.parent.name == "MacOS":
+        candidates.append(executable.parent.parent / "Resources" / "assets")
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    # 都不存在时按 _MEIPASS 约定返回，让后续读取报出明确路径。
+    return candidates[0]
+
+
 def assets_dir() -> Path:
-    return project_root() / "assets"
+    frozen = _frozen_assets()
+    return frozen if frozen is not None else project_root() / "assets"
 
 
 def data_dir() -> Path:

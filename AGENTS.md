@@ -30,8 +30,10 @@
 NovelManager/
 ├── main.py                      # 应用入口：创建 QApplication
 ├── requirements.txt             # 运行依赖（锁定版本）
+├── requirements-dev.txt         # 开发与打包依赖：PyInstaller（锁定版本）
 ├── scripts/
-│   └── run.sh                   # 启动脚本：设置 PYTHONPYCACHEPREFIX 后运行应用
+│   ├── run.sh                   # 启动脚本：设置 PYTHONPYCACHEPREFIX 后运行应用
+│   └── build.sh                 # 打包脚本：PyInstaller 生成 dist/NovelManager.app
 ├── assets/                      # 随仓库分发的静态资源
 │   ├── icons/                   # 图标（SVG）
 │   ├── fonts/                   # 阅读字体
@@ -119,7 +121,7 @@ NovelManager/
 - 没有配置书库、书库目录不存在或不可写时，回落到 `QStandardPaths.AppDataLocation/novelmanager.db`（macOS 为 `~/Library/Application Support/NovelManager/`），并在状态栏提示已改用临时数据库。
 - 当前书库由 `utils/paths.py` 的模块级 `_active_library` 记录，所有服务每次操作现取 `database_path()` 新建连接，因此换库只需改这一处。
 - 应用设置由 `settings_store.py` 通过 `QSettings` 持久化（含 `library/root`）；会话与阅读进度存于当前书库的数据库。
-- 静态资源位于仓库内 `assets/`，统一经 `utils/paths.py` 按包相对路径解析。
+- 静态资源位于仓库内 `assets/`，统一经 `utils/paths.py` 按包相对路径解析；打包后 `assets_dir()` 改从 `sys._MEIPASS/assets` 取，缺失时回落到 `.app/Contents/Resources/assets`。
 
 ### 界面与排版约定
 
@@ -189,6 +191,9 @@ NovelManager/
 - 当前 `.venv/bin/activate` 已在本地追加同样的导出，激活后直接 `python main.py` 也生效；但该文件不入库，重建环境后如需激活方式，按 `scripts/run.sh` 中的写法重新追加。
 - 其他导入项目模块的命令（如测试）也应带上同一 `PYTHONPYCACHEPREFIX`；仓库内不保留 `__pycache__` 与 `.pyc`，忽略规则已在 `.gitignore` 中覆盖。
 - 依赖清单随实现补充，新增依赖需在清单中锁定版本。
+- 打包 macOS 应用使用 `./scripts/build.sh`（PyInstaller），产物为 `dist/NovelManager.app`；打包工具单独放在 `requirements-dev.txt`，首次执行前先 `pip install -r requirements-dev.txt`。
+- `build.sh` 先清空 `build/`、`dist/`，再用 `--windowed`、`--add-data` 把 `assets/` 打进包，结束打印 ad-hoc 签名命令；产物只保证本机运行，未做 Developer ID 签名与公证。
+- 打包产物与 spec 都是生成物，`build/`、`dist/`、`*.spec` 已在 `.gitignore` 中忽略。
 - 测试数据在脚本内本地生成，不经过模型，也不进入对话上下文：书目数量、字数等元数据用构造值（如 `word_count=1234567`）即可，不必写满对应长度的正文；需要大文件时用重复字符串（如 `"内容" * n`）在临时目录生成，只断言耗时、行数和关键元数据，输出不打印正文。
 
 ## 分支与提交
@@ -252,11 +257,14 @@ NovelManager/
 - 换库后恢复会话前不能沿用关闭标签的默认清理：`_close_tabs()` 默认会 `session_store.delete_tab()` 删掉刚写入的会话行，`prepare_library_switch()` 必须传 `drop_session_rows=False`（同时 `ask=False` 跳过未保存确认），否则切回来就恢复不到标签。
 - 换库与打开文件一样要求路径先 `resolve()`：`settings_store` 里存的是绝对路径，符号链接或 `..` 不归一化会让 `switch_root()` 的同库判断失效，重复触发换库。
 - 换库在 `EditorController.is_busy()`（恢复会话或分片载入中）时直接拒绝并提示，避免中途切库丢掉尚未落库的标签。
+- PyInstaller 的 `--add-data` 源路径按**spec 文件所在目录**解析：`build.sh` 用了 `--specpath build`，写相对路径会去找 `build/assets` 并报 `Unable to find .../build/assets`，必须传绝对路径。
+- PyInstaller 默认把二进制缓存写到 `~/Library/Application Support/pyinstaller`，受限环境下无写权限会直接失败；`build.sh` 用 `PYINSTALLER_CONFIG_DIR` 指到系统临时目录。
+- PyInstaller 6 的 macOS `.app` 把数据文件放在 `Contents/Resources/assets`，而 `sys._MEIPASS` 指向 `Contents/Frameworks`，两者不是同一处；`paths.assets_dir()` 先探 `_MEIPASS/assets`，再探 `.app/Contents/Resources/assets`，换打包模式或目录布局都不会丢词表。
 - macOS 的 CPython 没有 `os.getxattr`／`os.setxattr`，读写 Finder／Path Finder 元数据只能走 `xattr` 命令：值用 `-x` 十六进制传入／读出，`kMDItemStarRating` 是二进制 plist 的实数，`kMDItemFinderComment` 是二进制 plist 字符串。
 
 ### 未完成／留待后续
 
-- 没有打包分发，目前只能从源码用 `./scripts/run.sh` 启动。
+- 已能用 `./scripts/build.sh` 打本机运行的 `NovelManager.app`；未做 Developer ID 签名与公证，也未产出 Universal 二进制（架构取决于本机 Python）。
 - 仓库没有 `tests/` 目录与自动化测试／CI，改动验证靠临时离屏（`QT_QPA_PLATFORM=offscreen`）冒烟脚本。
 
 本文件是实现约定的权威来源，新会话先读这里再动代码。
