@@ -30,6 +30,12 @@ class MainController:
         self.window.set_appearance_mode(self._appearance_mode)
         self._apply_appearance()
         self.window.appearance_changed.connect(self._change_appearance)
+        self.window.set_close_buttons_always_visible(
+            settings_store.always_show_close_buttons()
+        )
+        self.window.close_buttons_always_changed.connect(
+            settings_store.set_always_show_close_buttons
+        )
         app = QApplication.instance()
         if isinstance(app, QApplication):
             app.styleHints().colorSchemeChanged.connect(

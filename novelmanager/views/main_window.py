@@ -27,10 +27,10 @@ from novelmanager.views.palette.command_palette import CommandPalette
 from novelmanager.views.sidebar.bookmark_panel import BookmarkPanel
 from novelmanager.views.sidebar.chapter_panel import ChapterPanel
 from novelmanager.views.theme import METRICS, appearance_labels, colors_for_palette
-from novelmanager.views.widgets.section_title import make_secondary
 
 
 class MainWindow(QMainWindow):
+    new_requested = Signal()
     open_requested = Signal()
     shelf_open_requested = Signal()
     save_requested = Signal()
@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
     appearance_changed = Signal(str)
     next_tab_requested = Signal()
     previous_tab_requested = Signal()
+    close_buttons_always_changed = Signal(bool)
 
     def __init__(self, search_rules: tuple[SearchRule, ...] = ()) -> None:
         super().__init__()
@@ -100,6 +101,12 @@ class MainWindow(QMainWindow):
 
         self._build_shelf()
         self._build_sidebar()
+        # 左右两栏宽度统一，避免一侧宽一侧窄把正文挤得不对称。
+        self.resizeDocks(
+            [self.shelf, self.sidebar],
+            [METRICS.library_width, METRICS.library_width],
+            Qt.Orientation.Horizontal,
+        )
         self._build_menu()
 
     def set_book_title(self, book: Book | None) -> None:
@@ -131,6 +138,17 @@ class MainWindow(QMainWindow):
             return
         # 只触发 triggered 的是用户点击；setChecked 只发出 toggled，不会形成回环。
         action.setChecked(True)
+
+    def set_close_buttons_always_visible(self, visible: bool) -> None:
+        """恢复「始终显示标签关闭按钮」开关，不把初始化当成用户操作再持久化。"""
+        self.close_buttons_always_action.blockSignals(True)
+        self.close_buttons_always_action.setChecked(visible)
+        self.close_buttons_always_action.blockSignals(False)
+        self.editor_area.set_always_show_close_buttons(visible)
+
+    def _on_close_buttons_always_toggled(self, checked: bool) -> None:
+        self.editor_area.set_always_show_close_buttons(checked)
+        self.close_buttons_always_changed.emit(checked)
 
     def _build_shelf(self) -> None:
         # 书架、历史、追更共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
@@ -184,23 +202,14 @@ class MainWindow(QMainWindow):
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
         self.sidebar.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        self.sidebar.setTitleBarWidget(QWidget())
         self.sidebar.setWidget(body)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.sidebar)
 
-        title_bar = QWidget(self.sidebar)
-        title_row = QHBoxLayout(title_bar)
-        title_row.setContentsMargins(
-            METRICS.panel_padding, METRICS.gap_xs, METRICS.gap_xs, METRICS.gap_xs
-        )
-        title_row.setSpacing(METRICS.gap_xs)
-        title_label = QLabel("章节与书签", title_bar)
-        make_secondary(title_label)
+        # 侧栏上方的标题条信息与面板小标题重复，收进章节标题行，只保留收起按钮。
         self.collapse_sidebar_button = self._make_collapse_button("收起侧栏", "»")
         self.collapse_sidebar_button.clicked.connect(self.sidebar.hide)
-        title_row.addWidget(title_label)
-        title_row.addStretch(1)
-        title_row.addWidget(self.collapse_sidebar_button)
-        self.sidebar.setTitleBarWidget(title_bar)
+        self.chapter_panel.add_header_widget(self.collapse_sidebar_button)
 
         self.sidebar_expand_button.clicked.connect(self.sidebar.show)
         self.sidebar.visibilityChanged.connect(self._sync_expand_buttons)
@@ -243,6 +252,11 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("文件")
+
+        self.new_action = QAction("新建", self)
+        self.new_action.setShortcut(QKeySequence.StandardKey.New)
+        self.new_action.triggered.connect(lambda: self.new_requested.emit())
+        file_menu.addAction(self.new_action)
 
         self.open_action = QAction("打开…", self)
         self.open_action.setShortcut(QKeySequence.StandardKey.Open)
@@ -318,6 +332,15 @@ class MainWindow(QMainWindow):
             lambda: self.previous_tab_requested.emit()
         )
         view_menu.addAction(self.previous_tab_action)
+
+        view_menu.addSeparator()
+
+        self.close_buttons_always_action = QAction("始终显示标签关闭按钮", self)
+        self.close_buttons_always_action.setCheckable(True)
+        self.close_buttons_always_action.toggled.connect(
+            self._on_close_buttons_always_toggled
+        )
+        view_menu.addAction(self.close_buttons_always_action)
 
         view_menu.addSeparator()
 

@@ -164,6 +164,7 @@ class EditorController(QObject):
             or str(Path.home())
         )
 
+        window.new_requested.connect(self.new_tab)
         window.open_requested.connect(self.open_file_dialog)
         window.save_requested.connect(self.save_current)
         window.close_current_requested.connect(self.close_current_tab)
@@ -324,7 +325,11 @@ class EditorController(QObject):
         """收集当前标签状态写入数据库，退出时与测试中手动调用均走这里。"""
         self._flush_progress()
         self._flush_bookmarks()
-        if self._restoring or self.area.count() == 0:
+        if self._restoring:
+            return
+        if self.area.count() == 0:
+            # 关到空窗口也要写一次空会话，避免上次运行残留的标签在下次启动被恢复。
+            session_store.save_session(SessionState(tabs=[], active_index=0))
             return
 
         tabs: list[SessionTab] = []
@@ -964,8 +969,9 @@ class EditorController(QObject):
         finally:
             self._closing = False
         if self.area.count() == 0:
-            # 保持至少一个编辑页，避免出现无标签的空窗口。
-            self.new_tab()
+            # 允许关到空窗口：再开新标签由「新建」（Cmd/Ctrl+N）或打开文件决定，
+            # 不再自动补一页关不掉的空白文档。
+            self.close_find_bar()
         # 延后到下一轮事件再刷新侧栏，避免关闭卡顿。
         QTimer.singleShot(0, self._refresh_sidebar)
 
@@ -1043,6 +1049,8 @@ class EditorController(QObject):
 
     def _refresh_metadata_bar(self) -> None:
         editor = self.area.current_editor()
+        # 关到空窗口时整条元数据栏一起收起，避免留下一条不可用的占位。
+        self.metadata_bar.setVisible(editor is not None)
         book = editor.document_state.book if editor is not None else None
         self.metadata_bar.set_book(book)
         self._refresh_status_position()

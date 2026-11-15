@@ -1,7 +1,13 @@
 """章节面板：展示提取结果，点击条目请求跳转。"""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QAbstractItemView, QListView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QListView,
+    QVBoxLayout,
+    QWidget,
+)
 
 from novelmanager.models.chapter_model import ChapterListModel
 from novelmanager.views.theme import METRICS
@@ -36,13 +42,22 @@ class ChapterPanel(QWidget):
             METRICS.panel_padding,
         )
         layout.setSpacing(METRICS.gap_s)
-        layout.addWidget(self.title)
+        # 标题行右侧留给外部注入的操作（主窗口在这里放收起侧栏按钮）。
+        self.header = QHBoxLayout()
+        self.header.setContentsMargins(0, 0, 0, 0)
+        self.header.setSpacing(METRICS.gap_s)
+        self.header.addWidget(self.title)
+        self.header.addStretch(1)
+        layout.addLayout(self.header)
         layout.addWidget(self.list, 1)
 
         self.model.modelReset.connect(self._sync_title)
         self.list.clicked.connect(self._emit_activation)
         self.list.activated.connect(self._emit_activation)
         self._sync_title()
+
+    def add_header_widget(self, widget: QWidget) -> None:
+        self.header.addWidget(widget)
 
     def set_model(self, model: ChapterListModel) -> None:
         """切换标签只替换模型；章节条目已按标签缓存，不再全量重建。"""

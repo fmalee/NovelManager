@@ -16,7 +16,7 @@ from novelmanager.views.theme import METRICS, colors_for_palette
 
 
 class _TabCloseButton(QAbstractButton):
-    """自绘的标签关闭按钮：默认细叉，悬停加深并出现极淡圆底。
+    """自绘的标签关闭按钮：只画一个小叉，悬停加深；不叠加额外底色。
 
     macOS 原生按钮是系统样式的红色小圆叉，配色不受主题控制、还会画到标签矩形外，
     所以这里完全自绘，颜色只从主题 token 取。
@@ -25,7 +25,7 @@ class _TabCloseButton(QAbstractButton):
     def __init__(self, tab_bar: QTabBar) -> None:
         super().__init__(tab_bar)
         self._tab_bar = tab_bar
-        # 槽位比点击盒宽，右侧多出来的部分是标签与叉之间的内边距。
+        # 视觉图标很小，点击区保持 24×20，避免变小后难以命中。
         self.setFixedSize(METRICS.tab_close_slot, METRICS.tab_close_box)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("关闭标签")
@@ -41,22 +41,13 @@ class _TabCloseButton(QAbstractButton):
         colors = colors_for_palette(self.palette())
         selected = self._tab_index() == self._tab_bar.currentIndex()
         hovering = self.underMouse() or self.isDown()
-        box = QRectF(0, 0, METRICS.tab_close_box, self.height())
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        if hovering:
-            painter.setPen(Qt.PenStyle.NoPen)
-            # 正文色叠极低透明度当圆底：悬停底、选中底上都看得见，又不抢眼。
-            fill = QColor(colors.text)
-            fill.setAlpha(44 if self.isDown() else 20)
-            painter.setBrush(fill)
-            painter.drawEllipse(box)
-
-        # 选中标签用正文色、未选中用次要色，悬停统一加深；始终避开红色这类警示色。
-        color = QColor(colors.text if (selected or hovering) else colors.secondary)
-        color.setAlpha(255 if hovering else (170 if selected else 200))
-        pen = QPen(color, 1.4)
+        # 只画叉本身，不画圆底：标签背景统一由 QTabBar 绘制，按钮叠加底色会显得突兀。
+        color = QColor(colors.text if hovering else colors.secondary)
+        color.setAlpha(235 if hovering else (190 if selected else 135))
+        pen = QPen(color, 1.2)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
 
@@ -67,8 +58,6 @@ class _TabCloseButton(QAbstractButton):
             METRICS.tab_close_icon,
             METRICS.tab_close_icon,
         )
-        # 图标下移半像素，让叉的视觉重心与标签文字基线齐平。
-        icon.translate(0, 0.5)
         painter.drawLine(icon.topLeft(), icon.bottomRight())
         painter.drawLine(icon.topRight(), icon.bottomLeft())
 
@@ -85,8 +74,16 @@ class EditorTabBar(QTabBar):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._hovered = -1
+        self._always_show_close = False
         self.setMouseTracking(True)
         self.currentChanged.connect(self._on_current_changed)
+
+    def set_always_show_close(self, always: bool) -> None:
+        """开关控制是否让所有标签常驻关闭按钮，而不是只在悬停/选中时出现。"""
+        if always == self._always_show_close:
+            return
+        self._always_show_close = always
+        self._update_close_buttons()
 
     def tabInserted(self, index: int) -> None:
         super().tabInserted(index)
@@ -118,7 +115,11 @@ class EditorTabBar(QTabBar):
         for index in range(self.count()):
             button = self.tabButton(index, QTabBar.ButtonPosition.RightSide)
             if button is not None:
-                button.setVisible(index == current or index == self._hovered)
+                button.setVisible(
+                    self._always_show_close
+                    or index == current
+                    or index == self._hovered
+                )
 
     def _emit_close(self, button: QAbstractButton) -> None:
         for index in range(self.count()):
@@ -170,6 +171,9 @@ class EditorArea(QWidget):
     def set_below_tabs_widget(self, widget: QWidget) -> None:
         """把控件插到标签栏与正文之间，用于放置查找替换栏。"""
         self.layout().insertWidget(1, widget)
+
+    def set_always_show_close_buttons(self, always: bool) -> None:
+        self.tab_bar.set_always_show_close(always)
 
     def new_tab(self, document: Document | None = None) -> EditorWidget:
         document = document or Document()

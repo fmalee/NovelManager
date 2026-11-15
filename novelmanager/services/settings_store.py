@@ -8,6 +8,7 @@ from novelmanager.constants import APPEARANCE_MODE_SYSTEM, APPEARANCE_MODES
 
 _LIBRARY_ROOT_KEY = "library/root"
 _APPEARANCE_MODE_KEY = "appearance/mode"
+_CLOSE_BUTTONS_KEY = "editor/always_show_close_buttons"
 
 
 def _settings() -> QSettings:
@@ -34,3 +35,12 @@ def appearance_mode() -> str:
 
 def set_appearance_mode(mode: str) -> None:
     _settings().setValue(_APPEARANCE_MODE_KEY, mode)
+
+
+def always_show_close_buttons() -> bool:
+    # 默认常驻，方便直接关闭任意标签；关掉后恢复只在悬停/选中时显示。
+    return bool(_settings().value(_CLOSE_BUTTONS_KEY, True, type=bool))
+
+
+def set_always_show_close_buttons(visible: bool) -> None:
+    _settings().setValue(_CLOSE_BUTTONS_KEY, bool(visible))
