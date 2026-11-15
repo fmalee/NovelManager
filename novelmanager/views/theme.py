@@ -222,7 +222,9 @@ QTabBar { background: $window; }
 QTabBar::tab {
     background: transparent;
     color: $secondary;
-    border: none;
+    /* 透明边框补齐编辑器标签自带的 1px，三类标签栏底边才会落在同一水平线。 */
+    border: 1px solid transparent;
+    border-bottom: none;
     padding: 5px 16px;
     margin: 2px 2px 0 2px;
     border-radius: ${radius}px ${radius}px 0 0;
@@ -230,11 +232,7 @@ QTabBar::tab {
     min-height: ${tab_min_height}px;
 }
 QTabBar#editorTabs { border-bottom: 1px solid $border; }
-QTabBar#editorTabs::tab {
-    min-width: $tab_min_width;
-    border: 1px solid transparent;
-    border-bottom: none;
-}
+QTabBar#editorTabs::tab { min-width: $tab_min_width; }
 QTabBar#editorTabs::tab:selected {
     background: $editor;
     border-color: $border;
@@ -380,8 +378,9 @@ def build_stylesheet(theme: Theme) -> str:
     values = {name: value for name, value in vars(colors).items()}
     values.update({name: value for name, value in vars(metrics).items()})
     # QSS 的 min-height 是内容区高度，减去内边距／边框才是 token 里的整体高度；
-    # 标签页还带 2px 外边距，一并扣掉。
-    values["tab_min_height"] = max(metrics.tab_height - 16, 0)
+    # 标签页还带 2px 外边距，一并扣掉。减 14 而非 16，是给上下透明边框后的
+    # 实测校准值：三类标签栏的底边才落在同一水平线，且与编辑器关闭按钮不冲突。
+    values["tab_min_height"] = max(metrics.tab_height - 14, 0)
     values["row_min_height"] = max(metrics.row_height - 12, 0)
     values["control_min_height"] = max(metrics.control_height - 12, 0)
     return _QSS.substitute(values)
