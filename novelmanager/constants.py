@@ -14,6 +14,9 @@ DEFAULT_AUTHOR = "佚名"
 
 DATABASE_FILENAME = "novelmanager.db"
 
+# 评分页未筛选时最多列出的书目数量：全库有评分的书可能上万本，只铺最近的高分书。
+RATED_LIST_LIMIT = 100
+
 # 外观模式：跟随系统、浅色、深色；存于设置项 appearance.mode。
 APPEARANCE_MODE_SYSTEM = "system"
 APPEARANCE_MODE_LIGHT = "light"

@@ -284,6 +284,29 @@ def list_books_by_tag(tag: str) -> list[Book]:
     return [_row_to_book(row) for row in rows]
 
 
+def list_rated(rating: int | None = None, limit: int | None = None) -> list[Book]:
+    """有评分的书：评分从高到低，同分按最近阅读时间倒序，未读的排后面。
+
+    `rating` 为空时取全部有评分的书；给了 `limit` 就只取前若干本，
+    避免全库上万本书一次铺满列表。
+    """
+    sql = """
+        SELECT * FROM books
+        WHERE rating > 0
+    """
+    params: list = []
+    if rating is not None:
+        sql += " AND rating = ?"
+        params.append(rating)
+    sql += " ORDER BY rating DESC, (last_read_at IS NULL), last_read_at DESC, title"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(limit)
+    with _connection() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
 def _row_to_book(row) -> Book:
     return Book(
         book_id=int(row["id"]),

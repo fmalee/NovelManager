@@ -21,6 +21,7 @@ from novelmanager.views.editor.editor_area import EditorArea
 from novelmanager.views.editor.find_replace_bar import FindReplaceBar
 from novelmanager.views.editor.metadata_bar import MetadataBar
 from novelmanager.views.library.book_list_panel import BookListPanel
+from novelmanager.views.library.rating_panel import RatingPanel
 from novelmanager.views.library.shelf_panel import ShelfPanel
 from novelmanager.views.library.tag_panel import TagPanel
 from novelmanager.views.palette.command_palette import CommandPalette
@@ -197,16 +198,18 @@ class MainWindow(QMainWindow):
         self.close_buttons_always_changed.emit(checked)
 
     def _build_shelf(self) -> None:
-        # 书架、追更、标签共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
+        # 书架、追更、标签、评分共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
         self.shelf_panel = ShelfPanel(self)
         self.following_panel = BookListPanel("没有带「追更」标签的书", self)
         self.tag_panel = TagPanel(self)
+        self.rating_panel = RatingPanel(self)
 
         self.library_tabs = QTabWidget(self)
         # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。
         self.library_tabs.addTab(self.shelf_panel, "书架")
         self.library_tabs.addTab(self.following_panel, "追更")
         self.library_tabs.addTab(self.tag_panel, "标签")
+        self.library_tabs.addTab(self.rating_panel, "评分")
 
         self.shelf = QDockWidget("书库", self)
         self.shelf.setObjectName("shelf")

@@ -4,9 +4,10 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from novelmanager.constants import RATED_LIST_LIMIT
 from novelmanager.models.shelf_model import ShelfEntry
 from novelmanager.services import (
     book_repository,
@@ -66,6 +67,7 @@ class LibraryController(QObject):
         self.history_panel = window.history_panel
         self.following_panel = window.following_panel
         self.tag_panel = window.tag_panel
+        self.rating_panel = window.rating_panel
         self._open_book = open_book
         # 换库前把当前标签存档并关闭；换库后恢复新库自己的会话。
         self._prepare_switch = prepare_switch
@@ -89,6 +91,10 @@ class LibraryController(QObject):
         self.tag_panel.rating_changed.connect(self.set_rating)
         self.tag_panel.tag_rating_changed.connect(self.set_tag_rating)
         self.tag_panel.tag_selected.connect(self.show_tag_books)
+        self.rating_panel.book_activated.connect(self._open_book)
+        self.rating_panel.refresh_requested.connect(self.reload_rating_list)
+        self.rating_panel.rating_changed.connect(self.set_rating)
+        self.rating_panel.filter_changed.connect(self.reload_rating_list)
         # 切到追更／标签时再读库，保证刚打开过的书和最新标签能及时出现。
         self.tabs.currentChanged.connect(self._on_tab_changed)
         # 历史在右侧栏，同样在切到该页时重新读库。
@@ -209,6 +215,7 @@ class LibraryController(QObject):
         self.reload_history()
         self.reload_following()
         self.reload_tags()
+        self.reload_rating_list()
         tag = self.tag_panel.current_tag()
         if tag is not None:
             self.show_tag_books(tag)
@@ -249,10 +256,21 @@ class LibraryController(QObject):
         self.following_panel.set_books(self._entries(books))
         return len(books)
 
+    def reload_rating_list(self, rating: int | None = None) -> int:
+        """评分页：有筛选只列该分数，未筛选列全部有评分的书（最多 100 本）。"""
+        if rating is None:
+            rating = self.rating_panel.current_filter()
+        limit = None if rating else RATED_LIST_LIMIT
+        books = book_repository.list_rated(rating, limit)
+        self.rating_panel.set_books(self._entries(books))
+        return len(books)
+
     def _on_tab_changed(self, index: int) -> None:
         widget = self.tabs.widget(index)
         if widget is self.following_panel:
             self.reload_following()
+        elif widget is self.rating_panel:
+            self.reload_rating_list()
         elif widget is self.tag_panel:
             self.reload_tags()
             tag = self.tag_panel.current_tag()
@@ -282,6 +300,9 @@ class LibraryController(QObject):
             self.tag_panel,
         ):
             panel.set_rating_display(book_id, rating)
+        # 评分页按评分排序并可能按分数筛选，改分后整页重排（未筛选时最多 100 本）。
+        # 信号是在委托的鼠标事件里发出的，直接重建会在事件处理中删掉当前条目，推迟一轮。
+        QTimer.singleShot(0, self.reload_rating_list)
 
     def _on_scan_progress(self, count: int) -> None:
         if self.sender() is not self._scan_thread:
