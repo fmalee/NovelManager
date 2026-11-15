@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QPoint, QRegularExpression, Qt, Signal
 from PySide6.QtGui import QFont, QTextBlockFormat, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
+from PySide6.QtWidgets import QMenu, QPlainTextEdit, QTextEdit
 
 from novelmanager.constants import DEFAULT_INDENT
 from novelmanager.models.document import Document
@@ -36,6 +36,8 @@ class EditorWidget(QPlainTextEdit):
     page_requested = Signal(int)
     # 右键菜单里的「添加书签」，由控制器接到当前文档的书签集合。
     add_bookmark_requested = Signal()
+    # 右键「转换」分组里的动作，参数是 tidy_rules 中定义规则 key。
+    convert_requested = Signal(str)
 
     def __init__(self, document: Document | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -99,12 +101,25 @@ class EditorWidget(QPlainTextEdit):
         return self._loading
 
     def contextMenuEvent(self, event) -> None:
+        self._build_context_menu().exec(event.globalPos())
+
+    def _build_context_menu(self) -> QMenu:
         menu = self.createStandardContextMenu()
         menu.addSeparator()
         action = menu.addAction("添加书签")
         action.setEnabled(not self.document().isEmpty())
         action.triggered.connect(self.add_bookmark_requested.emit)
-        menu.exec(event.globalPos())
+
+        # 转换类动作单独成组，后续的新转换继续追加在这一组里。
+        menu.addSeparator()
+        halfwidth = menu.addAction("全角转半角")
+        halfwidth.setEnabled(
+            not self.isReadOnly() and not self.document().isEmpty()
+        )
+        halfwidth.triggered.connect(
+            lambda: self.convert_requested.emit("to_halfwidth")
+        )
+        return menu
 
     def load_text(self, text: str) -> None:
         """一次性批量载入文本，避免逐段插入的重排开销。"""

@@ -15,6 +15,7 @@ BLANK_LINES = SearchRule(
     pattern=r"(?:[ \t\u3000]*\n){3,}",
     replacement="\n\n",
     description="连续三个及以上换行视为多余空行，整理时压缩为一个空行。",
+    tidy_enabled=True,
 )
 
 MULTIPLE_SPACES = SearchRule(
@@ -31,6 +32,7 @@ ILLEGAL_CHARS = SearchRule(
     pattern=r"[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200f\ufeff\ufffd]",
     replacement="",
     description="匹配控制字符、零宽字符与替换符（乱码常见形态）。",
+    tidy_enabled=True,
 )
 
 DIALOGUE = SearchRule(
@@ -40,9 +42,26 @@ DIALOGUE = SearchRule(
     description="匹配中文引号或直角引号包裹的对话内容。",
 )
 
-# 一键整理按此顺序执行正则替换；新增整理规则直接追加到末尾。
-# 制表符与半角空格已由整理流程的空白规范化步骤处理，这里不再重复。
-TIDY_RULES = (BLANK_LINES, ILLEGAL_CHARS)
+# 转换类规则没有固定的替换文本，由 services/text_convert.py 按字符区间换算。
+TO_HALFWIDTH = SearchRule(
+    key="to_halfwidth",
+    label="全角转半角",
+    pattern=r"[\uff01-\uff5e\u3000]",
+    description="把全角字母、数字、符号与全角空格转为半角。",
+)
 
-# 搜索面板可套用的常用正则，与整理规则引用同一批定义。
+# 全部规则的定义顺序即一键整理的执行顺序。
+_RULES = (
+    EXTRACT_CHAPTERS,
+    BLANK_LINES,
+    MULTIPLE_SPACES,
+    ILLEGAL_CHARS,
+    DIALOGUE,
+    TO_HALFWIDTH,
+)
+
+# 一键整理只执行显式开启 tidy_enabled 的规则；新增整理规则记得同时打开开关。
+TIDY_RULES = tuple(rule for rule in _RULES if rule.tidy_enabled)
+
+# 搜索面板可套用的常用正则，与整理规则引用同一批定义；转换类规则不放进查找下拉。
 SEARCH_RULES = (EXTRACT_CHAPTERS, BLANK_LINES, MULTIPLE_SPACES, ILLEGAL_CHARS, DIALOGUE)

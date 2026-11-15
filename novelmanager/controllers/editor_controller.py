@@ -36,6 +36,7 @@ from novelmanager.services import (
     search,
     session_store,
     text_codec,
+    text_convert,
     tidy,
 )
 from novelmanager.views.dialogs.close_confirm import ask_close_unsaved
@@ -48,6 +49,9 @@ _READ_STAMP_DELAY_MS = 60_000
 # 大文件分片载入：首段足够铺满首屏即可先读，其余按块追加并让出事件循环。
 _STREAM_FIRST_CHARS = 200_000
 _STREAM_CHUNK_CHARS = 600_000
+
+# 右键「转换」分组支持的动作；key 与 tidy_rules 中的转换规则一致，新增转换在此登记。
+_CONVERSIONS = {"to_halfwidth": text_convert.to_halfwidth}
 
 
 class _StreamTask:
@@ -699,6 +703,38 @@ class EditorController(QObject):
         editor.document_state.progress_line = line
         self.window.statusBar().showMessage(f"阅读到第 {line} 行", 2000)
 
+    def _convert_text(self, editor: EditorWidget, key: str) -> None:
+        """右键「转换」：有选区就转选区，否则转全文，整个过程可撤销。"""
+        transform = _CONVERSIONS.get(key)
+        if transform is None or editor.isReadOnly() or editor.is_loading():
+            return
+        cursor = editor.textCursor()
+        if cursor.hasSelection():
+            original = cursor.selectedText().replace("\u2029", "\n")
+            converted = transform(original)
+            if converted == original:
+                self.window.statusBar().showMessage("选区没有可转换的全角字符", 3000)
+                return
+            editor.replace_range(
+                cursor.selectionStart(), cursor.selectionEnd(), converted
+            )
+            self.window.statusBar().showMessage("已转换选区", 3000)
+            return
+        original = editor.toPlainText()
+        converted = transform(original)
+        if converted == original:
+            self.window.statusBar().showMessage("全文没有可转换的全角字符", 3000)
+            return
+        position = cursor.position()
+        editor.replace_text_undoable(converted)
+        # 整体替换会把光标移到开头，转换后按字符位置放回原处。
+        restored = editor.textCursor()
+        restored.setPosition(
+            min(position, max(editor.document().characterCount() - 1, 0))
+        )
+        editor.setTextCursor(restored)
+        self.window.statusBar().showMessage("已转换全文，可用撤销恢复", 3000)
+
     def _track_editor(self, editor: EditorWidget) -> None:
         if editor not in self._tracked_editors:
             self._tracked_editors.add(editor)
@@ -709,6 +745,9 @@ class EditorController(QObject):
             )
             editor.page_requested.connect(self._page)
             editor.add_bookmark_requested.connect(self.add_bookmark)
+            editor.convert_requested.connect(
+                lambda key, target=editor: self._convert_text(target, key)
+            )
             editor.cursorPositionChanged.connect(
                 lambda target=editor: self._on_cursor_moved(target)
             )
