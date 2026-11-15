@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QTabBar,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -205,7 +206,9 @@ class MainWindow(QMainWindow):
         self.rating_panel = RatingPanel(self)
 
         self.library_tabs = QTabWidget(self)
+        # 侧栏标签条另有一套更窄的左右内边距，由主题按这个名称匹配。
         # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。
+        self.library_tabs.tabBar().setObjectName("sideTabs")
         self.library_tabs.addTab(self.shelf_panel, "书架")
         self.library_tabs.addTab(self.following_panel, "追更")
         self.library_tabs.addTab(self.tag_panel, "标签")
@@ -249,6 +252,7 @@ class MainWindow(QMainWindow):
 
         # 与左侧书库一致：章节、书签、历史共用右侧栏位置，用标签页切换。
         self.sidebar_tabs = QTabWidget(self)
+        self.sidebar_tabs.tabBar().setObjectName("sideTabs")
         self.sidebar_tabs.addTab(chapter_page, "章节")
         self.sidebar_tabs.addTab(self.library_bookmark_panel, "书签")
         self.sidebar_tabs.addTab(self.history_panel, "历史")
@@ -292,18 +296,29 @@ class MainWindow(QMainWindow):
         return header
 
     def _sync_sidebar_titles(self) -> None:
-        """数量放进标签标题；「本书书签」是章节页内的小节标题，也带上数量。"""
+        """数量用小号字跟在标签标题后；「本书书签」是章节页内的小节标题，也带上数量。"""
         chapter_count = self.chapter_panel.count()
         bookmark_count = self.bookmark_panel.count()
         library_count = self.library_bookmark_panel.count()
-        self.sidebar_tabs.setTabText(
-            0, f"章节（{chapter_count}）" if chapter_count else "章节"
-        )
-        self.sidebar_tabs.setTabText(
-            1, f"书签（{library_count}）" if library_count else "书签"
-        )
+        self._set_tab_count(0, "章节", chapter_count)
+        self._set_tab_count(1, "书签", library_count)
         self.bookmark_title.setText(
             f"本书书签（{bookmark_count}）" if bookmark_count else "本书书签"
+        )
+
+    def _set_tab_count(self, index: int, title: str, count: int) -> None:
+        """标题与小号数量分开画：数量挂在标签右侧，为 0 时只显示标题。
+
+        小标签换了文字 QTabBar 不会重算标签宽度，只有重新设置一次按钮才会；
+        所以每次都换一个新建的小标签，既有按钮由 QTabBar 自行回收。
+        """
+        self.sidebar_tabs.setTabText(index, title)
+        label = QLabel(f"（{count}）" if count else "", self.sidebar_tabs)
+        label.setProperty("role", "tabCount")
+        # 点在小字上也要能切到对应标签页。
+        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.sidebar_tabs.tabBar().setTabButton(
+            index, QTabBar.ButtonPosition.RightSide, label
         )
 
     def _make_expand_button(self, tooltip: str) -> QToolButton:

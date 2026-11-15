@@ -57,6 +57,9 @@ class Metrics:
     toolbar_button: int = 28
     tab_height: int = 34
     tab_min_width: int = 120
+    # 标签左右内边距；两侧栏的标签更多、还要带数量，单独收窄一档。
+    tab_padding_x: int = 16
+    side_tab_padding_x: int = 10
     row_height: int = 30
     book_row_height: int = 56
     list_star_width: int = 14
@@ -76,6 +79,8 @@ class Metrics:
     font_section: int = 13
     font_base: int = 14
     font_title: int = 15
+    # 标签标题后的数量（含括号）比标题再小一档，三个标签并排时不至于挤在一起。
+    font_tab_count: int = 11
 
 
 METRICS = Metrics()
@@ -225,7 +230,7 @@ QTabBar::tab {
     /* 透明边框补齐编辑器标签自带的 1px，三类标签栏底边才会落在同一水平线。 */
     border: 1px solid transparent;
     border-bottom: none;
-    padding: 5px 16px;
+    padding: 5px ${tab_padding_x}px;
     margin: 2px 2px 0 2px;
     border-radius: ${radius}px ${radius}px 0 0;
     font-size: ${font_base}px;
@@ -233,6 +238,8 @@ QTabBar::tab {
 }
 QTabBar#editorTabs { border-bottom: 1px solid $border; }
 QTabBar#editorTabs::tab { min-width: $tab_min_width; }
+/* 两侧栏的标签条：标题后还要放小号数量，左右内边距收窄，三个标签才不会挤到出滚动箭头。 */
+QTabBar#sideTabs::tab { padding: 5px ${side_tab_padding_x}px; }
 QTabBar#editorTabs::tab:selected {
     background: $editor;
     border-color: $border;
@@ -360,6 +367,7 @@ QToolTip {
     padding: 4px 8px;
 }
 QLabel[role="secondary"] { color: $secondary; font-size: ${font_section}px; }
+QLabel[role="tabCount"] { color: $secondary; font-size: ${font_tab_count}px; }
 QLabel[role="sectionTitle"] {
     color: $secondary;
     font-size: ${font_section}px;
