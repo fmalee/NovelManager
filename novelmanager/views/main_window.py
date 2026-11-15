@@ -80,6 +80,8 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.sidebar_expand_button)
         self.setCentralWidget(central)
 
+        self.stats_label = QLabel("", self)
+        self.statusBar().addPermanentWidget(self.stats_label)
         self.position_label = QLabel("", self)
         self.statusBar().addPermanentWidget(self.position_label)
         self.lock_label = QLabel("已锁定 · 空格翻页", self)
@@ -161,6 +163,16 @@ class MainWindow(QMainWindow):
     def set_reading_position(self, line: int, total: int) -> None:
         """状态栏右侧常驻阅读进度；没有文档时清空，避免残留上一本的数字。"""
         self.position_label.setText(f"行 {line} / {total}" if total > 0 else "")
+
+    def set_book_stats(self, word_count: int, last_read_at: str | None) -> None:
+        """状态栏常驻字数与最近阅读时间；没有书籍记录（未保存标签）时清空。"""
+        if word_count <= 0 and not last_read_at:
+            self.stats_label.setText("")
+            return
+        parts = [f"{word_count:,} 字"] if word_count > 0 else []
+        # 与书架列表一致只显示到分钟，秒级时间对阅读回顾没有意义。
+        parts.append(f"最近阅读 {last_read_at[:16]}" if last_read_at else "未读")
+        self.stats_label.setText(" · ".join(parts))
 
     def set_appearance_mode(self, mode: str) -> None:
         """同步「视图 → 外观」的勾选状态，不重复触发切换。"""

@@ -274,6 +274,8 @@ class EditorController(QObject):
         self._sync_tab_title(editor)
         if self._mark_book_read(editor):
             self.library_changed.emit()
+        if editor is self.area.current_editor():
+            self._refresh_status_stats()
         document = editor.document_state
         if tab.path is not None:
             document.bookmarks = [
@@ -389,6 +391,8 @@ class EditorController(QObject):
             if self._mark_book_read(editor):
                 changed = True
         if changed:
+            # 防抖写入只更新内存里的时间戳，状态栏要跟着刷新当前书籍的最近阅读时间。
+            self._refresh_status_stats()
             self.library_changed.emit()
 
     def _on_cursor_moved(self, editor: EditorWidget) -> None:
@@ -1198,13 +1202,23 @@ class EditorController(QObject):
         self._refresh_status_position()
 
     def _refresh_status_position(self) -> None:
-        """状态栏阅读进度；空文档或没有标签时清空，避免残留上一本的行号。"""
+        """状态栏阅读进度与书籍统计；空文档或没有标签时清空，避免残留上一本的数字。"""
         editor = self.area.current_editor()
         if editor is None or editor.document().isEmpty():
             self.window.set_reading_position(0, 0)
+        else:
+            line = editor.textCursor().blockNumber() + 1
+            self.window.set_reading_position(line, editor.blockCount())
+        self._refresh_status_stats()
+
+    def _refresh_status_stats(self) -> None:
+        """字数取最近一次解析入库的值，最近阅读时间取打开时写入的时间戳。"""
+        editor = self.area.current_editor()
+        book = editor.document_state.book if editor is not None else None
+        if book is None:
+            self.window.set_book_stats(0, None)
             return
-        line = editor.textCursor().blockNumber() + 1
-        self.window.set_reading_position(line, editor.blockCount())
+        self.window.set_book_stats(book.word_count, book.last_read_at)
 
     def _commit_metadata_field(self, field: str, value: str) -> None:
         """元数据栏提交：改正文（可撤销）后重新解析，并同步数据库。"""
@@ -1295,6 +1309,8 @@ class EditorController(QObject):
         self._start_chapter_parse(editor)
         if self._mark_book_read(editor):
             self.library_changed.emit()
+            if editor is self.area.current_editor():
+                self._refresh_status_stats()
         message = f"已打开 {path.name}"
         if document.book is not None:
             encoding_label = encoding.upper().replace("_", "-")
