@@ -197,16 +197,14 @@ class MainWindow(QMainWindow):
         self.close_buttons_always_changed.emit(checked)
 
     def _build_shelf(self) -> None:
-        # 书架、历史、追更共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
+        # 书架、追更、标签共用左侧栏位置，用标签页切换，避免再占一块屏幕空间。
         self.shelf_panel = ShelfPanel(self)
-        self.history_panel = BookListPanel("还没有阅读记录", self)
         self.following_panel = BookListPanel("没有带「追更」标签的书", self)
         self.tag_panel = TagPanel(self)
 
         self.library_tabs = QTabWidget(self)
         # 与编辑器标签栏一致：documentMode 在 macOS 下会走原生绘制，不跟随主题。
         self.library_tabs.addTab(self.shelf_panel, "书架")
-        self.library_tabs.addTab(self.history_panel, "历史")
         self.library_tabs.addTab(self.following_panel, "追更")
         self.library_tabs.addTab(self.tag_panel, "标签")
 
@@ -234,6 +232,7 @@ class MainWindow(QMainWindow):
         self.chapter_panel = ChapterPanel(self)
         self.bookmark_panel = BookmarkPanel(self)
         self.library_bookmark_panel = LibraryBookmarkPanel(self)
+        self.history_panel = BookListPanel("还没有阅读记录", self)
         self.bookmark_title = SectionTitle("本书书签", self)
 
         # 章节页仍是「章节在上、本书书签在下三分之一」，切到书签页时整页一起隐藏。
@@ -245,10 +244,11 @@ class MainWindow(QMainWindow):
         column.addWidget(self._make_section_header(self.bookmark_title))
         column.addWidget(self.bookmark_panel, 1)
 
-        # 与左侧书库一致：章节、书签共用右侧栏位置，用标签页切换。
+        # 与左侧书库一致：章节、书签、历史共用右侧栏位置，用标签页切换。
         self.sidebar_tabs = QTabWidget(self)
         self.sidebar_tabs.addTab(chapter_page, "章节")
         self.sidebar_tabs.addTab(self.library_bookmark_panel, "书签")
+        self.sidebar_tabs.addTab(self.history_panel, "历史")
 
         self.sidebar = QDockWidget("章节与书签", self)
         self.sidebar.setObjectName("sidebar")

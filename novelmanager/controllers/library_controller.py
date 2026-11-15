@@ -62,6 +62,7 @@ class LibraryController(QObject):
         self.window = window
         self.panel = window.shelf_panel
         self.tabs = window.library_tabs
+        self.sidebar_tabs = window.sidebar_tabs
         self.history_panel = window.history_panel
         self.following_panel = window.following_panel
         self.tag_panel = window.tag_panel
@@ -88,8 +89,10 @@ class LibraryController(QObject):
         self.tag_panel.rating_changed.connect(self.set_rating)
         self.tag_panel.tag_rating_changed.connect(self.set_tag_rating)
         self.tag_panel.tag_selected.connect(self.show_tag_books)
-        # 切到历史／追更时再读库，保证刚打开过的书和最新标签能及时出现。
+        # 切到追更／标签时再读库，保证刚打开过的书和最新标签能及时出现。
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        # 历史在右侧栏，同样在切到该页时重新读库。
+        self.sidebar_tabs.currentChanged.connect(self._on_sidebar_tab_changed)
 
         app = QCoreApplication.instance()
         if app is not None:
@@ -248,15 +251,17 @@ class LibraryController(QObject):
 
     def _on_tab_changed(self, index: int) -> None:
         widget = self.tabs.widget(index)
-        if widget is self.history_panel:
-            self.reload_history()
-        elif widget is self.following_panel:
+        if widget is self.following_panel:
             self.reload_following()
         elif widget is self.tag_panel:
             self.reload_tags()
             tag = self.tag_panel.current_tag()
             if tag is not None:
                 self.show_tag_books(tag)
+
+    def _on_sidebar_tab_changed(self, index: int) -> None:
+        if self.sidebar_tabs.widget(index) is self.history_panel:
+            self.reload_history()
 
     @staticmethod
     def _entries(books) -> list[ShelfEntry]:
