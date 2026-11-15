@@ -266,6 +266,8 @@ NovelManager/
 - PyInstaller 的 PySide6 hook 会连带收集整个 Qt（QtPdf、QtQuick、QtQml、VirtualKeyboard）和全部语言翻译，单靠 `--exclude-module` 去不掉框架与数据文件；必须在 spec 里过滤 `a.binaries`／`a.datas`（按 `PySide6/Qt/lib`、`PySide6/Qt/translations`、`PySide6/Qt/plugins` 三项白名单），否则包体多出约 40 MB。
 - 裁剪 Qt 框架时 `QtDBus` 不能删：macOS 上的 `QtGui` 直接链接它，删掉会在启动时找不到动态库。
 - 纯本地应用排除 `ssl`／`_ssl`／`_hashlib` 可去掉 OpenSSL（约 6 MB）；`gzip` 与 SQLite 都不依赖它。
+- 测试不要用 `HOME=...` 隔离 `QSettings`：macOS 下它走 CFPreferences，仍写真实域 `~/Library/Preferences/com.novelmanager.NovelManager.plist`，`fileName()` 只返回计算出的路径、不代表真实写入位置；验证设置相关逻辑前先备份该 plist，结束后恢复，否则会把用户的书库路径覆盖成临时目录。
+- macOS 上 `QSettings()` 的域由 `organizationDomain`（为空时用 `organizationName`）与 `applicationName` 拼成，与本应用无关的 bundle 标识不影响读写位置；`com.novelmanager.app.plist` 里只有 AppKit 写的内容（如 `NSOSPLastRootDirectory`），应用自己的键在 `com.novelmanager.NovelManager.plist`。
 - macOS 的 CPython 没有 `os.getxattr`／`os.setxattr`，读写 Finder／Path Finder 元数据只能走 `xattr` 命令：值用 `-x` 十六进制传入／读出，`kMDItemStarRating` 是二进制 plist 的实数，`kMDItemFinderComment` 是二进制 plist 字符串。
 
 ### 未完成／留待后续
