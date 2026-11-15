@@ -31,6 +31,11 @@ def split_tags(value: str) -> list[str]:
     return [tag for tag in _TAG_SPLITTER.split(value) if tag]
 
 
+def find_topic(text: str) -> str | None:
+    """取正文前十行「主题：」后的原文；供同步 Finder 注释等需要原样的场景使用。"""
+    return _find_value(text.split("\n", 10)[:10], _TAGS_PATTERN)
+
+
 def parse(path: Path, text: str) -> Book:
     filename, relative = book_key(path)
     # 只切前 10 行，不扫描全文；元数据约定都位于开头。

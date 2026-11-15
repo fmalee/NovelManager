@@ -30,6 +30,7 @@ from novelmanager.services import (
     book_repository,
     bookmark_repository,
     chapter_parser,
+    finder_comment,
     metadata_parser,
     metadata_writer,
     search,
@@ -165,6 +166,7 @@ class EditorController(QObject):
             app.aboutToQuit.connect(self._flush_bookmarks)
             app.aboutToQuit.connect(self._flush_read_stamps)
             app.aboutToQuit.connect(self.persist_session)
+            app.aboutToQuit.connect(self._flush_finder_comments)
         self._last_dir = (
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
             or str(Path.home())
@@ -1058,6 +1060,33 @@ class EditorController(QObject):
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
 
+    def _sync_finder_comment(self, editor: EditorWidget) -> None:
+        """关闭文件时把「主题」原文写进 Finder 注释；没有主题就不动已有注释。"""
+        path = editor.document_state.path
+        if path is None or not path.exists():
+            return
+        topic = metadata_parser.find_topic(self._head_text(editor))
+        if not topic:
+            return
+        finder_comment.set_comment(path, topic)
+
+    def _flush_finder_comments(self) -> None:
+        """退出应用时标签不会逐个关闭，这里补一遍，效果与关闭标签一致。"""
+        for index in range(self.area.count()):
+            editor = self.area.widget(index)
+            if isinstance(editor, EditorWidget):
+                self._sync_finder_comment(editor)
+
+    @staticmethod
+    def _head_text(editor: EditorWidget) -> str:
+        """只取前十个块，避免为读元数据把整篇正文复制一遍。"""
+        lines: list[str] = []
+        block = editor.document().firstBlock()
+        while block.isValid() and len(lines) < 10:
+            lines.append(block.text())
+            block = block.next()
+        return "\n".join(lines)
+
     def _close_tabs(self, indices: list[int]) -> None:
         """批量关闭共用一次确认；未保存标签可全部保存、全部放弃或取消。"""
         editors: list[EditorWidget] = []
@@ -1097,6 +1126,7 @@ class EditorController(QObject):
             if self.area.currentWidget() in editors and survivors:
                 self.area.setCurrentWidget(survivors[0])
             for editor in editors:
+                self._sync_finder_comment(editor)
                 row_id = self._session_row_ids.pop(editor, None)
                 if row_id is not None:
                     session_store.delete_tab(row_id)
