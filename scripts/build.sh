@@ -32,13 +32,9 @@ cd "$repo_root"
 "$venv_python" -m PyInstaller \
   --noconfirm \
   --clean \
-  --windowed \
-  --name NovelManager \
-  --osx-bundle-identifier com.novelmanager.app \
-  --icon "$repo_root/assets/icons/app.icns" \
-  --add-data "$repo_root/assets:assets" \
-  --specpath build \
-  main.py
+  --distpath "$repo_root/dist" \
+  --workpath "$repo_root/build" \
+  "$repo_root/NovelManager.spec"
 
 if [[ ! -d "$app_path" ]]; then
   echo "打包失败：未生成 $app_path" >&2

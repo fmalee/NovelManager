@@ -31,6 +31,7 @@ NovelManager/
 ├── main.py                      # 应用入口：创建 QApplication
 ├── requirements.txt             # 运行依赖（锁定版本）
 ├── requirements-dev.txt         # 开发与打包依赖：PyInstaller（锁定版本）
+├── NovelManager.spec            # PyInstaller 配置：裁剪 Qt 模块、插件与翻译
 ├── scripts/
 │   ├── run.sh                   # 启动脚本：设置 PYTHONPYCACHEPREFIX 后运行应用
 │   └── build.sh                 # 打包脚本：PyInstaller 生成 dist/NovelManager.app
@@ -192,9 +193,10 @@ NovelManager/
 - 其他导入项目模块的命令（如测试）也应带上同一 `PYTHONPYCACHEPREFIX`；仓库内不保留 `__pycache__` 与 `.pyc`，忽略规则已在 `.gitignore` 中覆盖。
 - 依赖清单随实现补充，新增依赖需在清单中锁定版本。
 - 打包 macOS 应用使用 `./scripts/build.sh`（PyInstaller），产物为 `dist/NovelManager.app`；打包工具单独放在 `requirements-dev.txt`，首次执行前先 `pip install -r requirements-dev.txt`。
-- `build.sh` 先清空 `build/`、`dist/`，再用 `--windowed`、`--add-data` 把 `assets/` 打进包，`--icon` 指定 `assets/icons/app.icns`，结束打印 ad-hoc 签名命令；产物只保证本机运行，未做 Developer ID 签名与公证。
+- 打包配置集中在仓库根的 `NovelManager.spec`：排除未使用的 Qt 模块与 `ssl`／`_ssl`／`_hashlib`，只保留 QtCore／QtGui／QtWidgets／QtDBus 四个框架、`qtbase_zh_CN.qm` 与平台／样式／输入法／通用插件，把包体从 105 MB 压到约 62 MB。
+- `build.sh` 先清空 `build/`、`dist/`，再调用 spec 打包，结束打印 ad-hoc 签名命令；产物只保证本机运行，未做 Developer ID 签名与公证。
 - 应用图标以 `assets/icons/app.svg` 为源：源码运行用 `app.png`（`QApplication.setWindowIcon`），打包用 `app.icns`。改图标后需重新生成两者：用 PySide6 的 `QSvgRenderer` 渲染 1024 的 PNG，再按 `icon_16x16`～`icon_512x512@2x` 写出 iconset，最后 `iconutil -c icns` 合成；不做这一步会继续沿用旧图标。
-- 打包产物与 spec 都是生成物，`build/`、`dist/`、`*.spec` 已在 `.gitignore` 中忽略。
+- `build/`、`dist/` 已在 `.gitignore` 中忽略；`NovelManager.spec` 是源文件，需要入库。
 - 测试数据在脚本内本地生成，不经过模型，也不进入对话上下文：书目数量、字数等元数据用构造值（如 `word_count=1234567`）即可，不必写满对应长度的正文；需要大文件时用重复字符串（如 `"内容" * n`）在临时目录生成，只断言耗时、行数和关键元数据，输出不打印正文。
 
 ## 分支与提交
@@ -259,9 +261,11 @@ NovelManager/
 - 换库后恢复会话前不能沿用关闭标签的默认清理：`_close_tabs()` 默认会 `session_store.delete_tab()` 删掉刚写入的会话行，`prepare_library_switch()` 必须传 `drop_session_rows=False`（同时 `ask=False` 跳过未保存确认），否则切回来就恢复不到标签。
 - 换库与打开文件一样要求路径先 `resolve()`：`settings_store` 里存的是绝对路径，符号链接或 `..` 不归一化会让 `switch_root()` 的同库判断失效，重复触发换库。
 - 换库在 `EditorController.is_busy()`（恢复会话或分片载入中）时直接拒绝并提示，避免中途切库丢掉尚未落库的标签。
-- PyInstaller 的 `--add-data` 源路径按**spec 文件所在目录**解析：`build.sh` 用了 `--specpath build`，写相对路径会去找 `build/assets` 并报 `Unable to find .../build/assets`，必须传绝对路径。
-- PyInstaller 默认把二进制缓存写到 `~/Library/Application Support/pyinstaller`，受限环境下无写权限会直接失败；`build.sh` 用 `PYINSTALLER_CONFIG_DIR` 指到系统临时目录。
 - PyInstaller 6 的 macOS `.app` 把数据文件放在 `Contents/Resources/assets`，而 `sys._MEIPASS` 指向 `Contents/Frameworks`，两者不是同一处；`paths.assets_dir()` 先探 `_MEIPASS/assets`，再探 `.app/Contents/Resources/assets`，换打包模式或目录布局都不会丢词表。
+- PyInstaller 默认把二进制缓存写到 `~/Library/Application Support/pyinstaller`，受限环境下无写权限会直接失败；`build.sh` 用 `PYINSTALLER_CONFIG_DIR` 指到系统临时目录。
+- PyInstaller 的 PySide6 hook 会连带收集整个 Qt（QtPdf、QtQuick、QtQml、VirtualKeyboard）和全部语言翻译，单靠 `--exclude-module` 去不掉框架与数据文件；必须在 spec 里过滤 `a.binaries`／`a.datas`（按 `PySide6/Qt/lib`、`PySide6/Qt/translations`、`PySide6/Qt/plugins` 三项白名单），否则包体多出约 40 MB。
+- 裁剪 Qt 框架时 `QtDBus` 不能删：macOS 上的 `QtGui` 直接链接它，删掉会在启动时找不到动态库。
+- 纯本地应用排除 `ssl`／`_ssl`／`_hashlib` 可去掉 OpenSSL（约 6 MB）；`gzip` 与 SQLite 都不依赖它。
 - macOS 的 CPython 没有 `os.getxattr`／`os.setxattr`，读写 Finder／Path Finder 元数据只能走 `xattr` 命令：值用 `-x` 十六进制传入／读出，`kMDItemStarRating` 是二进制 plist 的实数，`kMDItemFinderComment` 是二进制 plist 字符串。
 
 ### 未完成／留待后续
