@@ -1,7 +1,13 @@
 """元数据栏：点击字段就地编辑，回车提交，失焦放弃；评分直接点星。"""
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSizePolicy,
+    QWidget,
+)
 
 from novelmanager.models.book import Book
 from novelmanager.views.theme import METRICS
@@ -11,6 +17,31 @@ from novelmanager.views.widgets.star_rating import StarRatingWidget
 
 class _ClickableLabel(QLabel):
     clicked = Signal()
+
+    def __init__(self, text: str = "", parent=None) -> None:
+        super().__init__(text, parent)
+        self._full_text = text
+        # 书名与标签可能很长：横向尺寸交给布局分配、超出部分画省略号，
+        # 否则 QLabel 会按全文宽度要空间，把中间的元数据栏撑得比窗口还宽。
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(METRICS.metadata_value_min_width)
+        self._apply_elide()
+
+    def setText(self, text: str) -> None:
+        self._full_text = text
+        self._apply_elide()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_elide()
+
+    def _apply_elide(self) -> None:
+        width = max(self.width(), METRICS.metadata_value_min_width)
+        elided = self.fontMetrics().elidedText(
+            self._full_text, Qt.TextElideMode.ElideRight, width
+        )
+        # 走 QLabel 的实现，避免再次进入本类的 setText。
+        QLabel.setText(self, elided)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -57,7 +88,11 @@ class _InlineField(QWidget):
             if editable
             else Qt.CursorShape.ArrowCursor
         )
-        self.value_label.setToolTip(f"点击编辑{self.caption_label.text()}" if editable else "")
+        # 显示值可能被省略，完整内容放进提示里，仍能确认当前写的是什么。
+        tooltip = value or "—"
+        if editable:
+            tooltip = f"{tooltip}\n点击编辑{self.caption_label.text()}"
+        self.value_label.setToolTip(tooltip)
 
     def start_edit(self) -> None:
         if not self._editable or self._editing:

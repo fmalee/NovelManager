@@ -68,6 +68,8 @@ class Metrics:
     tab_close_icon: int = 9
     panel_padding: int = 12
     library_width: int = 320
+    # 元数据栏字段的最小可读宽度；超出部分用省略号，避免长书名把整栏撑宽。
+    metadata_value_min_width: int = 60
     palette_width: int = 620
     palette_height: int = 420
     font_small: int = 12
