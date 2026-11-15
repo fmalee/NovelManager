@@ -35,6 +35,7 @@ cd "$repo_root"
   --windowed \
   --name NovelManager \
   --osx-bundle-identifier com.novelmanager.app \
+  --icon "$repo_root/assets/icons/app.icns" \
   --add-data "$repo_root/assets:assets" \
   --specpath build \
   main.py

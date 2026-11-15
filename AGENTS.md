@@ -35,7 +35,7 @@ NovelManager/
 │   ├── run.sh                   # 启动脚本：设置 PYTHONPYCACHEPREFIX 后运行应用
 │   └── build.sh                 # 打包脚本：PyInstaller 生成 dist/NovelManager.app
 ├── assets/                      # 随仓库分发的静态资源
-│   ├── icons/                   # 图标（SVG）
+│   ├── icons/                   # 应用图标：app.svg 源文件，app.png／app.icns 由它生成
 │   ├── fonts/                   # 阅读字体
 │   └── dicts/                   # 简繁转换词表：OpenCC 四表 + keep.txt／ambiguous.txt + LICENSE
 ├── novelmanager/                # 应用主包
@@ -192,7 +192,8 @@ NovelManager/
 - 其他导入项目模块的命令（如测试）也应带上同一 `PYTHONPYCACHEPREFIX`；仓库内不保留 `__pycache__` 与 `.pyc`，忽略规则已在 `.gitignore` 中覆盖。
 - 依赖清单随实现补充，新增依赖需在清单中锁定版本。
 - 打包 macOS 应用使用 `./scripts/build.sh`（PyInstaller），产物为 `dist/NovelManager.app`；打包工具单独放在 `requirements-dev.txt`，首次执行前先 `pip install -r requirements-dev.txt`。
-- `build.sh` 先清空 `build/`、`dist/`，再用 `--windowed`、`--add-data` 把 `assets/` 打进包，结束打印 ad-hoc 签名命令；产物只保证本机运行，未做 Developer ID 签名与公证。
+- `build.sh` 先清空 `build/`、`dist/`，再用 `--windowed`、`--add-data` 把 `assets/` 打进包，`--icon` 指定 `assets/icons/app.icns`，结束打印 ad-hoc 签名命令；产物只保证本机运行，未做 Developer ID 签名与公证。
+- 应用图标以 `assets/icons/app.svg` 为源：源码运行用 `app.png`（`QApplication.setWindowIcon`），打包用 `app.icns`。改图标后需重新生成两者：用 PySide6 的 `QSvgRenderer` 渲染 1024 的 PNG，再按 `icon_16x16`～`icon_512x512@2x` 写出 iconset，最后 `iconutil -c icns` 合成；不做这一步会继续沿用旧图标。
 - 打包产物与 spec 都是生成物，`build/`、`dist/`、`*.spec` 已在 `.gitignore` 中忽略。
 - 测试数据在脚本内本地生成，不经过模型，也不进入对话上下文：书目数量、字数等元数据用构造值（如 `word_count=1234567`）即可，不必写满对应长度的正文；需要大文件时用重复字符串（如 `"内容" * n`）在临时目录生成，只断言耗时、行数和关键元数据，输出不打印正文。
 
@@ -240,6 +241,7 @@ NovelManager/
 - Finder 注释：关闭标签或退出应用时，把 `主题：` 后的原文同步到文件的 Finder「注释」；没有主题则略过。
 - 评分同步：扫描与打开文本时读取 `kMDItemStarRating` 覆盖库内评分（无属性记 0），书架或元数据栏改评分时同时写回该属性。
 - 主题与外观：浅色／深色／跟随系统，颜色与尺寸只由 `views/theme.py` 的 token 生成 QPalette 与全局 QSS，自绘控件用 `colors_for_palette()`；跟随系统时监听 `colorSchemeChanged`。
+- 应用图标：暖米白圆角底 + 棕色摊开书本与文字行／插入光标，取主题的 `window`、`accent`、`border` 色；源码运行由 `app.py` 设 `QIcon`，打包时写入 `.app` 的 `app.icns`。
 - 同一文件只开一个标签：所有打开入口统一走 `EditorController.open_path`，用 `book_identity.same_file()` 归一化判断，命中已有标签则切换并保留阅读位置。
 
 ### 已知坑与既定解法

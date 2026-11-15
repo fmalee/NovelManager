@@ -4,6 +4,7 @@ import sqlite3
 import sys
 
 from PySide6.QtCore import QLibraryInfo, QTranslator
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from novelmanager.constants import APP_DISPLAY_NAME, APP_NAME, ORG_NAME
@@ -45,6 +46,8 @@ def run(argv: list[str] | None = None) -> int:
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
     app.setApplicationDisplayName(APP_DISPLAY_NAME)
+    # 窗口与 Dock 图标；打包后 macOS 优先用 .app 里的 icns，这里保证源码运行也有图标。
+    app.setWindowIcon(QIcon(str(paths.assets_dir() / "icons" / "app.png")))
     # 翻译要在任何窗口创建前装好，标准菜单与对话框按钮才会是中文。
     _install_chinese_translations(app)
     # 样式要在窗口创建前替换，标签栏的关闭按钮才会一次生成在右侧。
