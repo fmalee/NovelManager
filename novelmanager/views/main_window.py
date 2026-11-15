@@ -313,7 +313,8 @@ class MainWindow(QMainWindow):
         所以每次都换一个新建的小标签，既有按钮由 QTabBar 自行回收。
         """
         self.sidebar_tabs.setTabText(index, title)
-        label = QLabel(f"（{count}）" if count else "", self.sidebar_tabs)
+        # 标题与数量之间靠字号与次要色区分，不再加括号，省一点宽度也更清爽。
+        label = QLabel(str(count) if count else "", self.sidebar_tabs)
         label.setProperty("role", "tabCount")
         # 点在小字上也要能切到对应标签页。
         label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
